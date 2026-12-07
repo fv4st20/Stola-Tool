@@ -2,9 +2,8 @@ import * as THREE from 'three';
 import type {
   CabinetModule,
   CorpusJoineryRules,
-  DecorId,
+  FrontMillingProfile,
   GapRules,
-  GrainMode,
   StolarzProject,
   WardrobeSectionSpec,
 } from '../../types/domain';
@@ -370,6 +369,7 @@ export function buildAllCabinets3D(
       animKey?: string
     ) => {
       if (mod.handleSystem !== 'STANDARD_HANDLE') return;
+      if (frontMillingProfile === 'BELVISO_JPULL') return; // J-Pull uses integrated milled handle channel
       const barW = isHorizontal ? lengthMm : 10;
       const barH = isHorizontal ? 10 : lengthMm;
       addBoxMesh(
@@ -387,8 +387,73 @@ export function buildAllCabinets3D(
 
     const corpusMatVertical = materials.getBoardMaterial(mod.corpusDecorId, 'LENGTH');
     const corpusMatHorizontal = materials.getBoardMaterial(mod.corpusDecorId, 'WIDTH');
+    const frontSpec = materials.resolveDecorSpec(mod.frontDecorId);
+    const frontMillingProfile: FrontMillingProfile = frontSpec.frontMillingProfile ?? 'FLAT';
     const frontMat = materials.getBoardMaterial(mod.frontDecorId, mod.grainMode);
+    const frontRecessMat = materials.getBoardMaterial(mod.frontDecorId, mod.grainMode, {
+      darkenFactor: 0.78,
+    });
     const hdfMat = materials.getBoardMaterial('HDF_RAW', 'NONE');
+
+    /**
+     * Adds BelViso CNC front milling geometry:
+     *  - BELVISO_JPULL: recessed J-pull finger groove along top (or bottom for wall units)
+     *  - BELVISO_SHAKER_FRAME / BELVISO_MICRO_FRAME: perimeter raised frame stiles & rails
+     */
+    const addBelVisoMillingDetails = (
+      parent: THREE.Object3D,
+      cx: number,
+      yBottomInParent: number,
+      fW: number,
+      fH: number,
+      zFrontFace: number,
+      animKey?: string,
+      jPullAtBottom = false
+    ) => {
+      if (frontMillingProfile === 'FLAT') return;
+
+      if (frontMillingProfile === 'BELVISO_JPULL') {
+        const grooveH = Math.min(34, fH * 0.24);
+        const gy = jPullAtBottom
+          ? yBottomInParent + grooveH / 2 + 2
+          : yBottomInParent + fH - grooveH / 2 - 2;
+        addBoxMesh(
+          parent,
+          Math.max(40, fW - 4),
+          grooveH,
+          3.2,
+          cx,
+          gy,
+          zFrontFace - 0.6,
+          frontRecessMat,
+          { animKey, isFront: true, trackSelectionEdge: false }
+        );
+        return;
+      }
+
+      if (
+        frontMillingProfile === 'BELVISO_SHAKER_FRAME' ||
+        frontMillingProfile === 'BELVISO_MICRO_FRAME'
+      ) {
+        const frameW = frontMillingProfile === 'BELVISO_MICRO_FRAME' ? 18 : 62;
+        if (fW < frameW * 2 + 36 || fH < frameW * 2 + 36) return;
+        const reliefD = 2.4;
+        const innerW = fW - 2 * frameW;
+        const innerH = fH - 2 * frameW;
+        // Recessed center panel shadow relief + crisp inner frame border
+        addBoxMesh(
+          parent,
+          innerW,
+          innerH,
+          reliefD,
+          cx,
+          yBottomInParent + fH / 2,
+          zFrontFace - 0.4,
+          frontRecessMat,
+          { animKey, isFront: true, trackSelectionEdge: false }
+        );
+      }
+    };
 
     // =========================================================================
     // SPECIAL CASE: BASE_DISHWASHER -> Front + Plinth ONLY, ZERO wooden corpus!
@@ -469,6 +534,7 @@ export function buildAllCabinets3D(
         animKey,
         isFront: true,
       });
+      addBelVisoMillingDetails(pivot, 0, 0, doorW, doorH, tFront, animKey, false);
       addHandleOnDoor(pivot, 0, doorH - 48, tFront, true, 196, animKey);
 
       registerExplodable(
@@ -1394,6 +1460,16 @@ export function buildAllCabinets3D(
       );
 
       if (!isInternalWardrobeDrawer) {
+        addBelVisoMillingDetails(
+          slideGroup,
+          fCenterX,
+          yBottom,
+          fW,
+          frontH,
+          zFrontPlane + tFront,
+          animKey,
+          false
+        );
         addHandleOnDoor(
           slideGroup,
           fCenterX,
@@ -1619,6 +1695,16 @@ export function buildAllCabinets3D(
         );
         doorMeshes.push(mesh);
         doorEdgeLines.push(edges);
+        addBelVisoMillingDetails(
+          pivot,
+          localCenterX,
+          0,
+          doorW,
+          rectH,
+          tFront,
+          animKey,
+          mod.zone === 'KITCHEN' && mod.kind.startsWith('WALL_')
+        );
       }
 
       // Ø35mm Hinge Cups & Mounting Plates on Hinge Edge (safely below any sloped bevel!)
@@ -1990,6 +2076,7 @@ export function buildAllCabinets3D(
           animKey,
           isFront: true,
         });
+        addBelVisoMillingDetails(pivot, 0, -flapH, flapW, flapH, tFront, animKey, true);
         addHandleOnDoor(pivot, 0, -flapH + 40, tFront, true, 196, animKey);
 
         registerExplodable(flapHolder, new THREE.Vector3(0, 45, 200), 'FRONT', `${mod.code}-KL1`);
@@ -2034,6 +2121,9 @@ export function buildAllCabinets3D(
           frontMat,
           { animKey, isFront: true }
         );
+        if (frontMillingProfile !== 'BELVISO_JPULL') {
+          addBelVisoMillingDetails(upperPivot, 0, -leafUpperH, flapW, leafUpperH, tFront, animKey, true);
+        }
 
         const lowerPivot = new THREE.Group();
         lowerPivot.position.set(0, -leafUpperH - gaps.gapHorizontalMm, 0);
@@ -2050,6 +2140,7 @@ export function buildAllCabinets3D(
           frontMat,
           { animKey, isFront: true }
         );
+        addBelVisoMillingDetails(lowerPivot, 0, -leafLowerH, flapW, leafLowerH, tFront, animKey, true);
         addHandleOnDoor(lowerPivot, 0, -leafLowerH + 38, tFront, true, 196, animKey);
 
         registerExplodable(

@@ -1,14 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CabinetModule, ModuleKind, StolarzProject } from './types/domain';
-import { calculateProjectCutlist, createDefaultModule } from './engine';
+import type {
+  CabinetModule,
+  ModuleKind,
+  RoomFixture,
+  RoomFixtureKind,
+  StolarzProject,
+} from './types/domain';
+import {
+  calculateProjectCutlist,
+  createDefaultFixture,
+  createDefaultModule,
+} from './engine';
 import { Viewport3D, type View3DMode } from './components/viewport3d/Viewport3D';
-import { ExcelModal } from './components/excel/ExcelModal';
+import { ExcelModal, type ExcelModalTab } from './components/excel/ExcelModal';
 import {
   CabinetInspectorPanel,
   CutlistOrderTable,
+  FloorPlanModal,
   ModuleCatalogSidebar,
   SummaryHardwareBar,
   TopToolbar,
+  ViyarCatalogModal,
 } from './components/workspace';
 import { SAMPLE_PRESET_METAS } from './presets/sampleProjects';
 import { useProjectStore } from './store/projectStore';
@@ -26,6 +38,8 @@ export const App: React.FC = () => {
     project,
     selectedModuleId,
     setSelectedModuleId,
+    selectedFixtureId,
+    setSelectedFixtureId,
     canUndo,
     canRedo,
     toast,
@@ -41,15 +55,32 @@ export const App: React.FC = () => {
     addModule,
     appendModules,
     updateModule,
+    moveModulePosition,
     duplicateModule,
     deleteModule,
     moveModuleOrder,
+    addFixture,
+    updateFixture,
+    moveFixturePosition,
+    deleteFixture,
+    rotateSelectedBy90,
+    applyFloorPlan,
+    addCustomDecor,
+    deleteCustomDecor,
+    assignViyarDecor,
   } = useProjectStore();
 
   const [viewMode, setViewMode] = useState<View3DMode>('FRONTS');
   const [openProgress, setOpenProgress] = useState<number>(0.24);
   const [showDimensions, setShowDimensions] = useState<boolean>(true);
+
+  // V2 Modals
   const [excelModalOpen, setExcelModalOpen] = useState<boolean>(false);
+  const [excelInitialTab, setExcelInitialTab] = useState<ExcelModalTab>('EXPORT');
+  const [floorPlanModalOpen, setFloorPlanModalOpen] = useState<boolean>(false);
+  const [viyarCatalogModalOpen, setViyarCatalogModalOpen] = useState<boolean>(false);
+
+  const anyModalOpen = excelModalOpen || floorPlanModalOpen || viyarCatalogModalOpen;
 
   // Resizable workbench dock dimensions
   const [leftDockWidth, setLeftDockWidth] = useState<number>(264);
@@ -61,7 +92,7 @@ export const App: React.FC = () => {
     startSize: 0,
   });
 
-  // Deterministic real-time carpentry calculation
+  // Deterministic real-time carpentry & fixture calculation
   const calculation = useMemo(() => calculateProjectCutlist(project), [project]);
 
   const selectedModule: CabinetModule | null = useMemo(() => {
@@ -69,12 +100,44 @@ export const App: React.FC = () => {
     return project.modules.find((m) => m.id === selectedModuleId) ?? null;
   }, [project.modules, selectedModuleId]);
 
+  const selectedFixture: RoomFixture | null = useMemo(() => {
+    if (!selectedFixtureId) return null;
+    return (project.fixtures ?? []).find((f) => f.id === selectedFixtureId) ?? null;
+  }, [project.fixtures, selectedFixtureId]);
+
+  const openExcelWithTab = useCallback(
+    (tab: ExcelModalTab) => {
+      dismissToast();
+      setExcelInitialTab(tab);
+      setExcelModalOpen(true);
+    },
+    [dismissToast]
+  );
+
+  const openFloorPlanModal = useCallback(() => {
+    dismissToast();
+    setFloorPlanModalOpen(true);
+  }, [dismissToast]);
+
+  const openViyarCatalogModal = useCallback(() => {
+    dismissToast();
+    setViyarCatalogModalOpen(true);
+  }, [dismissToast]);
+
   const handleAddModule = useCallback(
     (kind: ModuleKind) => {
       const created = createDefaultModule(kind, project.modules);
       addModule(created);
     },
     [addModule, project.modules]
+  );
+
+  const handleAddFixture = useCallback(
+    (kind: RoomFixtureKind) => {
+      const created = createDefaultFixture(kind, project.fixtures);
+      addFixture(created);
+    },
+    [addFixture, project.fixtures]
   );
 
   const handleSaveProjectJson = useCallback(async () => {
@@ -119,16 +182,21 @@ export const App: React.FC = () => {
     [appendModules]
   );
 
-  // Expose preset hook for automated Electron screenshot verification
+  // Expose preset & view hooks for automated inspection
   useEffect(() => {
-    const win = window as unknown as { __stolarzLoadPreset?: (id: string) => void };
+    const win = window as unknown as {
+      __stolarzLoadPreset?: (id: string) => void;
+      __stolarzSetViewMode?: (mode: View3DMode) => void;
+    };
     win.__stolarzLoadPreset = loadPreset;
+    win.__stolarzSetViewMode = setViewMode;
     return () => {
       delete win.__stolarzLoadPreset;
+      delete win.__stolarzSetViewMode;
     };
   }, [loadPreset]);
 
-  // Global CAD keyboard accelerators (Ctrl+Z, Ctrl+Y, Ctrl+E, Ctrl+S, Ctrl+O, Delete, Esc)
+  // Global CAD keyboard accelerators (Ctrl+Z, Ctrl+Y, Ctrl+E, Ctrl+S, Ctrl+O, R, Delete, Esc)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -136,10 +204,11 @@ export const App: React.FC = () => {
 
       if (mod && e.key.toLowerCase() === 'e') {
         e.preventDefault();
-        setExcelModalOpen((open) => {
-          if (!open) dismissToast();
-          return !open;
-        });
+        if (excelModalOpen) {
+          setExcelModalOpen(false);
+        } else {
+          openExcelWithTab('EXPORT');
+        }
         return;
       }
 
@@ -171,14 +240,33 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (!editable && !excelModalOpen && e.key === 'Delete' && selectedModuleId) {
-        e.preventDefault();
-        deleteModule(selectedModuleId);
+      if (!editable && !anyModalOpen && !mod && !e.altKey && e.key.toLowerCase() === 'r') {
+        if (selectedModuleId || selectedFixtureId) {
+          e.preventDefault();
+          rotateSelectedBy90();
+        }
         return;
       }
 
+      if (!editable && !anyModalOpen && e.key === 'Delete') {
+        if (selectedModuleId) {
+          e.preventDefault();
+          deleteModule(selectedModuleId);
+          return;
+        }
+        if (selectedFixtureId) {
+          e.preventDefault();
+          deleteFixture(selectedFixtureId);
+          return;
+        }
+      }
+
       if (e.key === 'Escape') {
-        if (excelModalOpen) {
+        if (floorPlanModalOpen) {
+          setFloorPlanModalOpen(false);
+        } else if (viyarCatalogModalOpen) {
+          setViyarCatalogModalOpen(false);
+        } else if (excelModalOpen) {
           setExcelModalOpen(false);
         } else if (toast) {
           dismissToast();
@@ -189,15 +277,22 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    anyModalOpen,
+    deleteFixture,
     deleteModule,
     dismissToast,
     excelModalOpen,
+    floorPlanModalOpen,
     handleLoadProjectJson,
     handleSaveProjectJson,
+    openExcelWithTab,
     redo,
+    rotateSelectedBy90,
+    selectedFixtureId,
     selectedModuleId,
     toast,
     undo,
+    viyarCatalogModalOpen,
   ]);
 
   // Drag-resize splitters
@@ -207,13 +302,13 @@ export const App: React.FC = () => {
     const handleMouseMove = (e: MouseEvent) => {
       if (activeDragAxis === 'LEFT') {
         const delta = e.clientX - dragStartRef.current.startPos;
-        setLeftDockWidth(Math.max(240, Math.min(400, dragStartRef.current.startSize + delta)));
+        setLeftDockWidth(Math.max(224, Math.min(400, dragStartRef.current.startSize + delta)));
       } else if (activeDragAxis === 'RIGHT') {
         const delta = dragStartRef.current.startPos - e.clientX;
-        setRightDockWidth(Math.max(300, Math.min(470, dragStartRef.current.startSize + delta)));
+        setRightDockWidth(Math.max(290, Math.min(470, dragStartRef.current.startSize + delta)));
       } else if (activeDragAxis === 'BOTTOM') {
         const delta = dragStartRef.current.startPos - e.clientY;
-        const maxBottom = Math.max(220, Math.floor(window.innerHeight * 0.62));
+        const maxBottom = Math.max(220, Math.floor(window.innerHeight * 0.65));
         setBottomDockHeight(
           Math.max(165, Math.min(maxBottom, dragStartRef.current.startSize + delta))
         );
@@ -250,17 +345,17 @@ export const App: React.FC = () => {
           onRedo={redo}
           onLoadPreset={loadPreset}
           onUpdateProjectMeta={updateProjectMeta}
-          onOpenExcelModal={() => {
-            dismissToast();
-            setExcelModalOpen(true);
-          }}
+          onOpenFloorPlanModal={openFloorPlanModal}
+          onOpenViyarCatalogModal={openViyarCatalogModal}
+          onOpenViyarExportModal={() => openExcelWithTab('VIYAR_PRO')}
+          onOpenExcelModal={() => openExcelWithTab('EXPORT')}
           onSaveProjectJson={() => void handleSaveProjectJson()}
           onLoadProjectJson={() => void handleLoadProjectJson()}
         />
       </div>
 
       <main className="stolarz-main-grid">
-        <aside className="stolarz-left-dock" aria-label="Katalog i lista modułów">
+        <aside className="stolarz-left-dock" aria-label="Katalog modułów i wyposażenia AGD/RTV">
           <ModuleCatalogSidebar
             project={project}
             selectedModuleId={selectedModuleId}
@@ -269,6 +364,10 @@ export const App: React.FC = () => {
             onDuplicateModule={duplicateModule}
             onDeleteModule={deleteModule}
             onMoveModuleOrder={moveModuleOrder}
+            selectedFixtureId={selectedFixtureId}
+            onSelectFixture={setSelectedFixtureId}
+            onAddFixture={handleAddFixture}
+            onDeleteFixture={deleteFixture}
           />
         </aside>
 
@@ -284,19 +383,27 @@ export const App: React.FC = () => {
           }}
         />
 
-        <section className="stolarz-center-column" aria-label="Scena 3D oraz tabela rozkroju">
+        <section
+          className="stolarz-center-column"
+          aria-label="Scena 3D, rzut 2D oraz rozkrój i przekroje"
+        >
           <div className="stolarz-viewport-stage">
             <Viewport3D
               project={project}
               calculation={calculation}
               selectedModuleId={selectedModuleId}
               onSelectModule={setSelectedModuleId}
+              selectedFixtureId={selectedFixtureId}
+              onSelectFixture={setSelectedFixtureId}
               viewMode={viewMode}
               onChangeViewMode={setViewMode}
               openProgress={openProgress}
               onChangeOpenProgress={setOpenProgress}
               showDimensions={showDimensions}
               onToggleDimensions={() => setShowDimensions((prev) => !prev)}
+              onMoveModulePosition={moveModulePosition}
+              onMoveFixturePosition={moveFixturePosition}
+              onOpenFloorPlanModal={openFloorPlanModal}
             />
           </div>
 
@@ -304,7 +411,7 @@ export const App: React.FC = () => {
             className={`cad-splitter-horizontal ${activeDragAxis === 'BOTTOM' ? 'is-dragging' : ''}`}
             role="separator"
             aria-orientation="horizontal"
-            aria-label="Zmień wysokość tabeli formatek"
+            aria-label="Zmień wysokość panelu formatek i przekrojów"
             onMouseDown={(e) => {
               e.preventDefault();
               dragStartRef.current = { startPos: e.clientY, startSize: bottomDockHeight };
@@ -328,7 +435,7 @@ export const App: React.FC = () => {
           className={`cad-splitter-vertical ${activeDragAxis === 'RIGHT' ? 'is-dragging' : ''}`}
           role="separator"
           aria-orientation="vertical"
-          aria-label="Zmień szerokość inspektora modułu"
+          aria-label="Zmień szerokość inspektora"
           onMouseDown={(e) => {
             e.preventDefault();
             dragStartRef.current = { startPos: e.clientX, startSize: rightDockWidth };
@@ -336,21 +443,46 @@ export const App: React.FC = () => {
           }}
         />
 
-        <aside className="stolarz-right-dock" aria-label="Inspektor wymiarów i konstrukcji">
+        <aside className="stolarz-right-dock" aria-label="Inspektor wymiarów, konstrukcji i AGD">
           <CabinetInspectorPanel
             project={project}
             selectedModule={selectedModule}
+            selectedFixture={selectedFixture}
             calculation={calculation}
             onUpdateModule={updateModule}
+            onUpdateFixture={updateFixture}
             onUpdateGlobalGaps={updateGlobalGaps}
             onUpdateGlobalJoinery={updateGlobalJoinery}
+            onOpenViyarCatalogModal={openViyarCatalogModal}
           />
         </aside>
       </main>
 
       <footer className="stolarz-summary-footer">
-        <SummaryHardwareBar calculation={calculation} onSelectModule={setSelectedModuleId} />
+        <SummaryHardwareBar
+          project={project}
+          calculation={calculation}
+          onSelectModule={setSelectedModuleId}
+          onSelectFixture={setSelectedFixtureId}
+        />
       </footer>
+
+      <FloorPlanModal
+        isOpen={floorPlanModalOpen}
+        onClose={() => setFloorPlanModalOpen(false)}
+        project={project}
+        onApplyFloorPlan={applyFloorPlan}
+      />
+
+      <ViyarCatalogModal
+        isOpen={viyarCatalogModalOpen}
+        onClose={() => setViyarCatalogModalOpen(false)}
+        project={project}
+        selectedModule={selectedModule}
+        onAddCustomDecor={addCustomDecor}
+        onDeleteCustomDecor={deleteCustomDecor}
+        onAssignDecor={assignViyarDecor}
+      />
 
       <ExcelModal
         isOpen={excelModalOpen}
@@ -359,9 +491,10 @@ export const App: React.FC = () => {
         calculation={calculation}
         onImportProject={handleImportFullProject}
         onImportModulesAppend={handleImportModulesAppend}
+        initialTab={excelInitialTab}
       />
 
-      {toast && !excelModalOpen && (
+      {toast && !anyModalOpen && (
         <div className="cad-toast-region" role="status" aria-live="polite">
           <div
             className={`cad-toast ${

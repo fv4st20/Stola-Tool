@@ -8,6 +8,7 @@ import {
 } from '../types/domain';
 import {
   addRectangularHdfBack,
+  buildBackHdfGrooveSpec,
   generateTrimsAndPlinthParts,
   getInternalBackDeductionMm,
   SHELF_FRONT_SETBACK_MM,
@@ -605,6 +606,7 @@ function calculateStandardWardrobe(
 
   const isBottomThrough = joinery.assemblyMode === 'BOTTOM_THROUGH';
   const sideH = isBottomThrough ? bodyH - T : bodyH;
+  const hdfGroove = buildBackHdfGrooveSpec(joinery);
 
   // 1. Outer Sides, Bottom, Top
   addPart(acc, {
@@ -619,6 +621,7 @@ function calculateStandardWardrobe(
     edgeD1Mm: edge,
     edgeS1Mm: edge,
     edgeS2Mm: isBottomThrough ? 0 : edge,
+    groove: hdfGroove,
   });
 
   addPart(acc, {
@@ -633,6 +636,7 @@ function calculateStandardWardrobe(
     edgeD1Mm: edge,
     edgeS1Mm: edge,
     edgeS2Mm: isBottomThrough ? 0 : edge,
+    groove: hdfGroove,
   });
 
   addPart(acc, {
@@ -647,6 +651,7 @@ function calculateStandardWardrobe(
     edgeD1Mm: edge,
     edgeS1Mm: isBottomThrough ? edge : 0,
     edgeS2Mm: isBottomThrough ? edge : 0,
+    groove: hdfGroove,
   });
 
   addPart(acc, {
@@ -659,6 +664,7 @@ function calculateStandardWardrobe(
     lengthFinishedMm: innerW,
     widthFinishedMm: D,
     edgeD1Mm: edge,
+    groove: hdfGroove,
   });
 
   // 2. Optional Top Loft (`Pawlacz górny` on WARDROBE_HINGED)
@@ -990,6 +996,8 @@ function calculateAtticSlopedWardrobe(
     slope.topDepthMm < D &&
     slope.backKneeHeightMm < H;
 
+  const hdfGroove = !hasBackSlope ? buildBackHdfGrooveSpec(joinery) : undefined;
+
   // 1. Left & Right Outer Carcass Sides (with Back-Slope Trapezoid Bevel if applicable!)
   const leftBackBevel = buildBackSlopeBevelIfApplicable({
     yBottomFromFloorMm: yFloorTopOfPlinth,
@@ -1017,6 +1025,7 @@ function calculateAtticSlopedWardrobe(
     edgeS1Mm: edge,
     edgeS2Mm: edge,
     bevel: leftBackBevel,
+    groove: hdfGroove,
     notes: leftBackBevel
       ? leftBackBevel.notes
       : hasLeftSlope
@@ -1050,6 +1059,7 @@ function calculateAtticSlopedWardrobe(
     edgeS1Mm: edge,
     edgeS2Mm: edge,
     bevel: rightBackBevel,
+    groove: hdfGroove,
     notes: rightBackBevel
       ? rightBackBevel.notes
       : hasRightSlope
@@ -1072,6 +1082,7 @@ function calculateAtticSlopedWardrobe(
     edgeD1Mm: edge,
     edgeS1Mm: isBottomThrough ? edge : 0,
     edgeS2Mm: isBottomThrough ? edge : 0,
+    groove: hdfGroove,
   });
 
   // 3. Top Panels (`SLOPED_TOP` vs `STEPPED_MODULES`)

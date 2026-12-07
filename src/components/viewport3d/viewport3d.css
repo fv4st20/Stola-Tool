@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Viewport3D — Precision Dark Industrial CAD Overlay & HUD Styling
+   Viewport3D — Precision Dark Industrial CAD Overlay & HUD Styling (V2)
    Uses strictly semantic CSS custom properties from src/styles/tokens.css
    ========================================================================== */
 
@@ -22,6 +22,7 @@
   height: 100%;
   min-height: 0;
   cursor: grab;
+  touch-action: none;
 }
 
 .vp3d-canvas-host:active {
@@ -32,6 +33,10 @@
   cursor: pointer;
 }
 
+.vp3d-canvas-host.vp3d-dragging-item {
+  cursor: grabbing !important;
+}
+
 .vp3d-canvas-host canvas {
   display: block;
   width: 100%;
@@ -39,7 +44,7 @@
   outline: none;
 }
 
-/* Projected 2D CAD Millimeter & Part Symbol Layer */
+/* Projected 2D CAD Millimeter, Attic Line & Part Symbol Layer */
 .vp3d-labels-layer {
   position: absolute;
   inset: 0;
@@ -101,6 +106,7 @@
   color: #fca5a5;
   border-color: rgba(239, 68, 68, 0.55);
   background-color: rgba(34, 14, 16, 0.94);
+  font-weight: 600;
 }
 
 /* Top HUD Bar */
@@ -121,14 +127,21 @@
 .vp3d-hud-cluster {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 3px;
+  gap: 3px;
+  padding: 2px;
   background-color: rgba(17, 19, 24, 0.92);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
   pointer-events: auto;
   flex-wrap: wrap;
+}
+
+.vp3d-hud-top .tab,
+.vp3d-hud-top .btn-sm {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
 }
 
 .vp3d-hud-divider {
@@ -138,7 +151,36 @@
   margin: 0 2px;
 }
 
-/* Slope Collision Warning Banner */
+/* Live Magnetic Drag-and-Drop Coordinate & Snap Pill */
+.vp3d-drag-hud {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-3);
+  background-color: rgba(17, 19, 24, 0.96);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-xs);
+  color: var(--ink-primary);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.vp3d-drag-coords {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* Slope & Fixture Collision Warning Banner */
 .vp3d-collision-banner {
   position: absolute;
   top: 46px;
@@ -213,7 +255,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: 28px;
+  height: 30px;
   padding: 0 var(--space-3);
   background-color: rgba(17, 19, 24, 0.92);
   border: 1px solid var(--border-strong);
@@ -248,7 +290,7 @@
 .vp3d-range {
   -webkit-appearance: none;
   appearance: none;
-  width: 112px;
+  width: 104px;
   height: 4px;
   border-radius: 2px;
   background: var(--bg-active);

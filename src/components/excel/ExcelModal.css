@@ -1,12 +1,12 @@
 /* ==========================================================================
-   ExcelModal — Precision Dark Industrial CAD Stylesheet
+   ExcelModal — Precision Dark Industrial CAD Stylesheet (V1 + V2 ViyarPro)
    Uses semantic tokens exclusively from src/styles/tokens.css
    ========================================================================== */
 
 .excel-modal-dialog {
-  max-width: 960px;
+  max-width: 1020px;
   width: 100%;
-  max-height: calc(100vh - 40px);
+  max-height: calc(100vh - 36px);
   display: flex;
   flex-direction: column;
   background-color: var(--bg-surface);
@@ -97,7 +97,7 @@
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 /* Profile Radio Cards */
@@ -260,6 +260,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   background-color: var(--bg-elevated);
   border-bottom: 1px solid var(--border-subtle);
@@ -307,6 +308,147 @@
   border-radius: var(--radius-md);
   background-color: var(--bg-canvas);
   overflow: hidden;
+}
+
+/* ViyarPro Dedicated Tab Layout */
+.viyar-controls-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.viyar-checkbox-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding-top: var(--space-1);
+}
+
+.viyar-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.viyar-check-label input[type='checkbox'] {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.viyar-workbench-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: stretch;
+}
+
+.viyar-readiness-table th,
+.viyar-readiness-table td {
+  padding: 2px 6px;
+}
+
+.viyar-mat-name-cell {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viyar-csv-btn {
+  padding: 0 7px;
+  height: 22px;
+}
+
+@media (max-width: 860px) {
+  .viyar-workbench-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.viyar-dxf-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.viyar-dxf-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.viyar-svg-stage {
+  flex: 1;
+  min-height: 188px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2);
+  background-color: #07080b;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.viyar-svg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.viyar-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 780px) {
+  .viyar-guide-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.viyar-guide-step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+.viyar-guide-step strong {
+  color: var(--ink-primary);
+  font-size: var(--text-xs);
 }
 
 /* Import Dropzone & Step Framing */
@@ -433,13 +575,13 @@
 .excel-receipt-ok {
   background-color: var(--status-ok-muted);
   border: 1px solid rgba(46, 160, 115, 0.38);
-  color: #A7F3D0;
+  color: #a7f3d0;
 }
 
 .excel-receipt-error {
   background-color: var(--status-danger-muted);
   border: 1px solid rgba(239, 68, 68, 0.38);
-  color: #FECACA;
+  color: #fecaca;
 }
 
 .excel-modal-footer {

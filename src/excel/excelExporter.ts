@@ -33,6 +33,7 @@ import {
   SUPPLIER_PROFILES,
   WORKBOOK_SHEET_NAMES,
 } from './supplierProfiles';
+import { resolvePartViyarMeta } from './viyarExporter';
 
 export {
   DEFAULT_EXCEL_EXPORT_OPTIONS,
@@ -119,7 +120,9 @@ export function getExcelExportPreview(
       estimateSheets2800x2070WithWaste(
         item.netAreaM2,
         item.category,
-        effective.wasteFactorPercent
+        effective.wasteFactorPercent,
+        item.sheetLengthMm,
+        item.sheetWidthMm
       ),
     0
   );
@@ -197,7 +200,9 @@ export async function generateProjectWorkbookBuffer(
     workbook,
     WORKBOOK_SHEET_NAMES.FRONTS_VISIBLE,
     `ZESTAWIENIE FRONTÓW I ELEMENTÓW WIDOCZNYCH — ${project.name}`,
-    frontAndVisibleParts
+    frontAndVisibleParts,
+    project,
+    calculation
   );
 
   const corpusAndDrawerParts = calculation.parts.filter((p) => p.category === 'CORPUS');
@@ -205,15 +210,17 @@ export async function generateProjectWorkbookBuffer(
     workbook,
     WORKBOOK_SHEET_NAMES.CORPUS_DRAWERS,
     `ZESTAWIENIE KORPUSÓW I SZUFLAD — ${project.name}`,
-    corpusAndDrawerParts
+    corpusAndDrawerParts,
+    project,
+    calculation
   );
 
   const hdfParts = calculation.parts.filter((p) => p.category === 'HDF');
-  buildHdfSheet(workbook, project, hdfParts);
+  buildHdfSheet(workbook, project, calculation, hdfParts);
 
   buildSlopesAndSlidingSheet(workbook, project, calculation);
 
-  buildSupplierErozrysSheet(workbook, calculation, effectiveOptions);
+  buildSupplierErozrysSheet(workbook, project, calculation, effectiveOptions);
 
   buildProjectDataSheet(workbook, project);
 
@@ -356,8 +363,8 @@ function buildSummaryAndHardwareSheet(
   addSectionTitleRow(
     sheet,
     currentRow,
-    11,
-    `1. ZESTAWIENIE PŁYT MEBLOWYCH, TAFLI I OBRZEŻY (ODPAD +${options.wasteFactorPercent}%)`
+    13,
+    `1. ZESTAWIENIE PŁYT MEBLOWYCH, TAFLI VIYAR I OBRZEŻY (ODPAD +${options.wasteFactorPercent}%)`
   );
   currentRow++;
 
@@ -365,10 +372,12 @@ function buildSummaryAndHardwareSheet(
     'Lp.',
     'Grupa elementów',
     'Materiał / Dekor',
+    'Kod Viyar',
+    'Format arkusza',
     'Grubość [mm]',
     'Sztuk',
     'Pow. netto [m²]',
-    'Płyty 2800×2070 [szt.]',
+    'Płyty [szt.]',
     'Obrzeże 0.8 mm [mb]',
     'Obrzeże 1.0 mm [mb]',
     'Obrzeże 2.0 mm [mb]',
@@ -386,10 +395,21 @@ function buildSummaryAndHardwareSheet(
   let sumEdgeAll = 0;
 
   calculation.materialSummaries.forEach((mat: MaterialGroupSummary, idx: number) => {
+    const sLen = mat.sheetLengthMm ?? 2800;
+    const sWid = mat.sheetWidthMm ?? 2070;
+    const samplePart = calculation.parts.find(
+      (p) => p.decorId === mat.decorId && p.thicknessMm === mat.thicknessMm
+    );
+    const resolvedViyarCode =
+      mat.viyarArticleCode ||
+      (samplePart ? resolvePartViyarMeta(samplePart, project, calculation).articleCode : '—');
+
     const sheetsEst = estimateSheets2800x2070WithWaste(
       mat.netAreaM2,
       mat.category,
-      options.wasteFactorPercent
+      options.wasteFactorPercent,
+      sLen,
+      sWid
     );
     const e08 = readEdgeMetersForThickness(mat.edgeMetersByThickness, 0.8);
     const e10 = readEdgeMetersForThickness(mat.edgeMetersByThickness, 1);
@@ -409,6 +429,8 @@ function buildSummaryAndHardwareSheet(
       idx + 1,
       formatPartCategoryPl(mat.category),
       mat.materialName,
+      resolvedViyarCode,
+      `${sLen}×${sWid}`,
       mat.thicknessMm,
       mat.totalPartsCount,
       round2(mat.netAreaM2),
@@ -418,12 +440,12 @@ function buildSummaryAndHardwareSheet(
       round2(e20),
       round2(eTotal),
     ];
-    populateDataRow(row, values, idx % 2 === 1, [1, 4, 5, 6, 7, 8, 9, 10, 11]);
-    row.getCell(6).numFmt = '0.00';
+    populateDataRow(row, values, idx % 2 === 1, [1, 6, 7, 8, 9, 10, 11, 12, 13]);
     row.getCell(8).numFmt = '0.00';
-    row.getCell(9).numFmt = '0.00';
     row.getCell(10).numFmt = '0.00';
     row.getCell(11).numFmt = '0.00';
+    row.getCell(12).numFmt = '0.00';
+    row.getCell(13).numFmt = '0.00';
     currentRow++;
   });
 
@@ -435,6 +457,8 @@ function buildSummaryAndHardwareSheet(
       'RAZEM MATERIAŁY',
       '',
       '',
+      '',
+      '',
       sumParts,
       round2(sumArea),
       sumSheets,
@@ -443,13 +467,13 @@ function buildSummaryAndHardwareSheet(
       round2(sumEdge20),
       round2(sumEdgeAll),
     ],
-    [5, 6, 7, 8, 9, 10, 11]
+    [7, 8, 9, 10, 11, 12, 13]
   );
-  matTotalRow.getCell(6).numFmt = '0.00';
   matTotalRow.getCell(8).numFmt = '0.00';
-  matTotalRow.getCell(9).numFmt = '0.00';
   matTotalRow.getCell(10).numFmt = '0.00';
   matTotalRow.getCell(11).numFmt = '0.00';
+  matTotalRow.getCell(12).numFmt = '0.00';
+  matTotalRow.getCell(13).numFmt = '0.00';
   currentRow += 2;
 
   // Sekcja 2: Zestawienie okuć
@@ -543,7 +567,7 @@ function buildSummaryAndHardwareSheet(
         row,
         [
           sevPl,
-          warn.moduleCode || 'Projekt',
+          warn.moduleCode || warn.fixtureCode || 'Projekt',
           warn.code,
           warn.title,
           warn.message,
@@ -561,7 +585,7 @@ function buildSummaryAndHardwareSheet(
     });
   }
 
-  autoFitWorksheetColumns(sheet, 11, { minWidth: 10, maxWidth: 48, skipRows: [1] });
+  autoFitWorksheetColumns(sheet, 13, { minWidth: 10, maxWidth: 48, skipRows: [1] });
 }
 
 function readEdgeMetersForThickness(
@@ -588,6 +612,7 @@ const DETAILED_CUTLIST_HEADERS = [
   'Szafka',
   'Nazwa elementu',
   'Materiał/Dekor',
+  'Kod Viyar',
   'Grubość [mm]',
   'Dł. gotowa [mm]',
   'Szer. gotowa [mm]',
@@ -607,7 +632,9 @@ function buildDetailedCutlistSheet(
   workbook: ExcelJSTypes.Workbook,
   sheetName: string,
   bannerTitle: string,
-  parts: CutlistPart[]
+  parts: CutlistPart[],
+  project: StolarzProject,
+  calculation: ProjectCalculationResult
 ): void {
   const sheet = workbook.addWorksheet(sheetName, {
     views: [{ state: 'frozen', ySplit: 3 }],
@@ -632,6 +659,7 @@ function buildDetailedCutlistSheet(
   parts.forEach((part, idx) => {
     totalQty += part.quantity;
     totalAreaM2 += part.areaFinishedM2;
+    const viyarMeta = resolvePartViyarMeta(part, project, calculation);
 
     const row = sheet.getRow(rowIdx);
     const values = [
@@ -640,6 +668,7 @@ function buildDetailedCutlistSheet(
       `${part.moduleCode} (${part.moduleName})`,
       part.partName,
       part.materialName,
+      viyarMeta.articleCode,
       part.thicknessMm,
       roundMm(part.lengthFinishedMm),
       roundMm(part.widthFinishedMm),
@@ -655,10 +684,10 @@ function buildDetailedCutlistSheet(
       buildWorkshopNotes(part) || '—',
     ];
 
-    populateDataRow(row, values, idx % 2 === 1, [1, 6, 7, 8, 9, 10, 11]);
+    populateDataRow(row, values, idx % 2 === 1, [1, 7, 8, 9, 10, 11, 12]);
 
     // Wyróżnienie aktywnych obrzeży (np. 2.0 mm / 0.8 mm)
-    [13, 14, 15, 16].forEach((colIndex, edgePos) => {
+    [14, 15, 16, 17].forEach((colIndex, edgePos) => {
       const edgeVal = [part.edgeD1Mm, part.edgeD2Mm, part.edgeS1Mm, part.edgeS2Mm][edgePos];
       const cell = row.getCell(colIndex);
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -689,6 +718,7 @@ function buildDetailedCutlistSheet(
       '',
       '',
       '',
+      '',
       totalQty,
       `Pow. łącznie: ${round2(totalAreaM2)} m²`,
       '',
@@ -698,7 +728,7 @@ function buildDetailedCutlistSheet(
       '',
       '',
     ],
-    [11]
+    [12]
   );
 
   autoFitWorksheetColumns(sheet, colCount, { minWidth: 9, maxWidth: 46, skipRows: [1, 2] });
@@ -716,6 +746,7 @@ function formatEdgeCellLabel(edgeMm: number): string {
 function buildHdfSheet(
   workbook: ExcelJSTypes.Workbook,
   project: StolarzProject,
+  calculation: ProjectCalculationResult,
   hdfParts: CutlistPart[]
 ): void {
   const sheet = workbook.addWorksheet(WORKBOOK_SHEET_NAMES.BACKS_HDF, {
@@ -728,6 +759,7 @@ function buildHdfSheet(
     'Szafka',
     'Nazwa elementu',
     'Materiał',
+    'Kod Viyar',
     'Grubość [mm]',
     'Dł. gotowa [mm]',
     'Szer. gotowa [mm]',
@@ -757,6 +789,7 @@ function buildHdfSheet(
   hdfParts.forEach((part, idx) => {
     totalQty += part.quantity;
     totalArea += part.areaFinishedM2;
+    const viyarMeta = resolvePartViyarMeta(part, project, calculation);
 
     const row = sheet.getRow(rowIdx);
     populateDataRow(
@@ -767,6 +800,7 @@ function buildHdfSheet(
         `${part.moduleCode} (${part.moduleName})`,
         part.partName,
         part.materialName,
+        viyarMeta.articleCode,
         part.thicknessMm,
         roundMm(part.lengthFinishedMm),
         roundMm(part.widthFinishedMm),
@@ -777,9 +811,9 @@ function buildHdfSheet(
         buildWorkshopNotes(part) || 'Bez okleiny',
       ],
       idx % 2 === 1,
-      [1, 6, 7, 8, 9, 10, 11, 12]
+      [1, 7, 8, 9, 10, 11, 12, 13]
     );
-    row.getCell(12).numFmt = '0.00';
+    row.getCell(13).numFmt = '0.00';
     rowIdx++;
   });
 
@@ -797,13 +831,14 @@ function buildHdfSheet(
       '',
       '',
       '',
+      '',
       totalQty,
       round2(totalArea),
       '',
     ],
-    [11, 12]
+    [12, 13]
   );
-  totalRow.getCell(12).numFmt = '0.00';
+  totalRow.getCell(13).numFmt = '0.00';
 
   autoFitWorksheetColumns(sheet, headers.length, { minWidth: 9, maxWidth: 46, skipRows: [1, 2] });
 }
@@ -1010,6 +1045,7 @@ function buildSlopesAndSlidingSheet(
 
 function buildSupplierErozrysSheet(
   workbook: ExcelJSTypes.Workbook,
+  project: StolarzProject,
   calculation: ProjectCalculationResult,
   options: ExcelExportOptions
 ): void {
@@ -1017,12 +1053,14 @@ function buildSupplierErozrysSheet(
     views: [{ state: 'frozen', ySplit: 1 }],
   });
 
-  styleTableHeaderRow(sheet, 1, [...SUPPLIER_CSV_HEADERS]);
+  const headersWithViyar = [...SUPPLIER_CSV_HEADERS, 'Kod Viyar'];
+  styleTableHeaderRow(sheet, 1, headersWithViyar);
 
   calculation.parts.forEach((part, idx) => {
     const dims = resolveSupplierPrimaryDimensions(part, options.dimensionMode);
     const grainCode = formatGrainForSupplier(part.grainMode, options.supplierProfile);
     const notes = buildSupplierPartNotes(part, options.dimensionMode);
+    const viyarMeta = resolvePartViyarMeta(part, project, calculation);
 
     const row = sheet.getRow(idx + 2);
     populateDataRow(
@@ -1040,6 +1078,7 @@ function buildSupplierErozrysSheet(
         formatEdgeForSupplier(part.edgeS2Mm),
         part.symbol,
         notes,
+        viyarMeta.articleCode,
       ],
       idx % 2 === 1,
       [2, 3, 4, 5]
@@ -1049,7 +1088,7 @@ function buildSupplierErozrysSheet(
     });
   });
 
-  autoFitWorksheetColumns(sheet, SUPPLIER_CSV_HEADERS.length, { minWidth: 11, maxWidth: 52 });
+  autoFitWorksheetColumns(sheet, headersWithViyar.length, { minWidth: 11, maxWidth: 52 });
 }
 
 /* ==========================================================================
@@ -1138,6 +1177,56 @@ function buildProjectDataSheet(
     );
     currentRow++;
   });
+
+  if (project.fixtures && project.fixtures.length > 0) {
+    currentRow += 2;
+    addSectionTitleRow(
+      sheet,
+      currentRow,
+      11,
+      'WYPOSAŻENIE AGD / RTV ORAZ PRZESZKODY ARCHITEKTONICZNE W POMIESZCZENIU'
+    );
+    currentRow++;
+
+    const fixtureHeaders = [
+      'Lp.',
+      'Kod',
+      'Nazwa elementu',
+      'Kategoria',
+      'Szerokość [mm]',
+      'Wysokość [mm]',
+      'Głębokość [mm]',
+      'X [mm]',
+      'Y [mm]',
+      'Z [mm]',
+      'Luz [mm]',
+    ];
+    styleTableHeaderRow(sheet, currentRow, fixtureHeaders);
+    currentRow++;
+
+    project.fixtures.forEach((fx, fxIdx) => {
+      const fxRow = sheet.getRow(currentRow);
+      populateDataRow(
+        fxRow,
+        [
+          fxIdx + 1,
+          fx.code,
+          fx.name,
+          fx.kind,
+          fx.widthMm,
+          fx.heightMm,
+          fx.depthMm,
+          fx.xMm,
+          fx.yMm,
+          fx.zMm,
+          fx.clearanceMm,
+        ],
+        fxIdx % 2 === 1,
+        [1, 5, 6, 7, 8, 9, 10, 11]
+      );
+      currentRow++;
+    });
+  }
 
   currentRow += 2;
   addSectionTitleRow(

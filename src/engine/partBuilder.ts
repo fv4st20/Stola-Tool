@@ -7,11 +7,14 @@ import {
   DecorId,
   EdgeThicknessMm,
   EngineeringWarning,
+  FrontMillingProfile,
   GapRules,
   GrainMode,
   HardwareItem,
   HingeDrillingSpec,
+  MaterialDecorSpec,
   PartCategory,
+  PartGrooveSpec,
   StolarzProject,
 } from '../types/domain';
 import { getDecorSpec } from './decorCatalog';
@@ -77,6 +80,8 @@ export interface CreatePartInput {
   edgeS2Mm?: EdgeThicknessMm;
   bevel?: BevelCutSpec;
   hingeDrilling?: HingeDrillingSpec;
+  groove?: PartGrooveSpec;
+  frontMillingProfile?: FrontMillingProfile;
   notes?: string;
 }
 
@@ -84,16 +89,20 @@ export interface ModuleCalcAccumulator {
   parts: CutlistPart[];
   hardware: HardwareItem[];
   warnings: EngineeringWarning[];
+  customDecors?: MaterialDecorSpec[];
   partSeq: number;
   hwSeq: number;
   warnSeq: number;
 }
 
-export function createModuleAccumulator(): ModuleCalcAccumulator {
+export function createModuleAccumulator(
+  customDecors?: MaterialDecorSpec[]
+): ModuleCalcAccumulator {
   return {
     parts: [],
     hardware: [],
     warnings: [],
+    customDecors,
     partSeq: 0,
     hwSeq: 0,
     warnSeq: 0,
@@ -148,6 +157,7 @@ export function computePartEdgeMetersByThickness(
  * Builds a CutlistPart strictly obeying the Edge Subtraction Law:
  * - D1, D2 run along lengthFinishedMm -> subtract from widthFinishedMm!
  * - S1, S2 run along widthFinishedMm  -> subtract from lengthFinishedMm!
+ * Also attaches Viyar article SKU, edge SKU, sheet format label, milling profile, and CNC groove.
  */
 export function addPart(
   acc: ModuleCalcAccumulator,
@@ -167,7 +177,7 @@ export function addPart(
   const lengthCutMm = round1(Math.max(0, lengthFin - edgeS1 - edgeS2));
   const widthCutMm = round1(Math.max(0, widthFin - edgeD1 - edgeD2));
 
-  const decorSpec = getDecorSpec(input.decorId);
+  const decorSpec = getDecorSpec(input.decorId, acc.customDecors);
   let resolvedGrain: GrainMode = input.grainMode ?? 'NONE';
   if (input.grainMode === undefined) {
     if (
@@ -205,6 +215,26 @@ export function addPart(
 
   const areaFinishedM2 = round4((lengthFin * widthFin * qty) / 1_000_000);
 
+  const hasActiveEdgeTape =
+    edgeD1 > 0 || edgeD2 > 0 || edgeS1 > 0 || edgeS2 > 0;
+  const isPaintedOrMilledMdf =
+    decorSpec.viyarCategory === 'MDF_PAINTED_FRONT' ||
+    decorSpec.viyarCategory === 'MDF_MILLED_FRONT';
+
+  const viyarEdgeCode =
+    hasActiveEdgeTape || (input.category === 'FRONT' && isPaintedOrMilledMdf)
+      ? decorSpec.viyarEdgeArticleCode
+      : undefined;
+
+  const frontMillingProfile: FrontMillingProfile | undefined =
+    input.category === 'FRONT'
+      ? input.frontMillingProfile ?? decorSpec.frontMillingProfile ?? 'FLAT'
+      : input.frontMillingProfile;
+
+  const sheetL = decorSpec.sheetLengthMm ?? 2800;
+  const sheetW = decorSpec.sheetWidthMm ?? 2070;
+  const sheetSizeLabel = `${sheetL}×${sheetW}`;
+
   const part: CutlistPart = {
     id: `${input.module.id}-part-${acc.partSeq}`,
     symbol: `${input.module.code}-${input.symbolSuffix}`,
@@ -230,6 +260,11 @@ export function addPart(
     edgeTapeLinearMeters: totalEdgeMeters,
     bevel: input.bevel,
     hingeDrilling: input.hingeDrilling,
+    groove: input.groove,
+    viyarArticleCode: decorSpec.viyarArticleCode,
+    viyarEdgeCode,
+    frontMillingProfile,
+    sheetSizeLabel,
     notes: input.notes ?? '',
   };
 

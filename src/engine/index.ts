@@ -5,8 +5,13 @@ import {
   ProjectCalculationResult,
   StolarzProject,
 } from '../types/domain';
-import { DECOR_CATALOG, getDecorSpec } from './decorCatalog';
+import { DECOR_CATALOG, getAllDecors, getDecorSpec } from './decorCatalog';
 import { createDefaultModule } from './defaults';
+import {
+  collectFixtureAndRoomCollisionWarnings,
+  createDefaultFixture,
+  solveAtticSlopeFromBlueprintLines,
+} from './fixtureAndBlueprintCalc';
 import { calculateKitchenModule } from './frontAndKitchenCalc';
 import {
   buildMaterialSummariesAndTotals,
@@ -17,7 +22,15 @@ import {
 import { createModuleAccumulator, resolveModuleRules } from './partBuilder';
 import { calculateWardrobeModule } from './wardrobeAtticCalc';
 
-export { DECOR_CATALOG, getDecorSpec, createDefaultModule };
+export {
+  DECOR_CATALOG,
+  getAllDecors,
+  getDecorSpec,
+  createDefaultModule,
+  createDefaultFixture,
+  solveAtticSlopeFromBlueprintLines,
+  collectFixtureAndRoomCollisionWarnings,
+};
 export {
   calculateDoorHingeDrilling,
   getStandardHingeCupCount,
@@ -30,14 +43,16 @@ export {
 } from './wardrobeAtticCalc';
 
 /**
- * Primary StolarzCAD calculation engine entrypoint (`shared_contract.md` Section 2.1).
+ * Primary StolarzCAD calculation engine entrypoint (`shared_contract_v2.md` Section 2.1).
  * Deterministically computes cutlist parts (both Finished and Cut dimensions),
- * edge tape meters, bevel cuts, Ø35mm hinge positions, hardware list, sheet summaries,
- * and 3D engineering/collision warnings.
+ * Viyar article & edge SKUs, CNC back-HDF grooves, edge tape meters, bevel cuts,
+ * Ø35mm hinge positions, hardware list, actual-format sheet summaries,
+ * and 3D engineering/slope/fixture collision warnings.
  */
 export function calculateProjectCutlist(
   project: StolarzProject
 ): ProjectCalculationResult {
+  const customDecors = project.customDecors;
   const allParts: CutlistPart[] = [];
   const rawHardware: HardwareItem[] = [];
   const allWarnings: EngineeringWarning[] = [];
@@ -52,7 +67,7 @@ export function calculateProjectCutlist(
     }
 
     const { gaps, joinery } = resolveModuleRules(project, module);
-    const acc = createModuleAccumulator();
+    const acc = createModuleAccumulator(customDecors);
 
     if (
       module.kind === 'WARDROBE_HINGED' ||
@@ -69,11 +84,17 @@ export function calculateProjectCutlist(
     allWarnings.push(...acc.warnings);
   }
 
-  const boardWarnings = collectBoardSizeWarnings(allParts);
+  const boardWarnings = collectBoardSizeWarnings(allParts, customDecors);
   allWarnings.push(...boardWarnings);
 
+  const fixtureWarnings = collectFixtureAndRoomCollisionWarnings(project);
+  allWarnings.push(...fixtureWarnings);
+
   const hardware = consolidateHardware(rawHardware);
-  const { materialSummaries, totals } = buildMaterialSummariesAndTotals(allParts);
+  const { materialSummaries, totals } = buildMaterialSummariesAndTotals(
+    allParts,
+    customDecors
+  );
 
   return {
     parts: allParts,

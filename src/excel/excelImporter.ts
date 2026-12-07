@@ -4,10 +4,13 @@ import type {
   CabinetModule,
   CorpusJoineryRules,
   DecorId,
+  FloorPlanConfig,
   GapRules,
   GrainMode,
   HandleSystem,
+  MaterialDecorSpec,
   ModuleKind,
+  RoomFixture,
   StolarzProject,
   ZoneType,
 } from '../types/domain';
@@ -94,9 +97,29 @@ const VALID_DECORS = new Set<DecorId>([
   'MIRROR_SILVER',
   'LACOBEL_WHITE',
   'HDF_RAW',
+  'VIYAR_EGGER_W1000_ST9',
+  'VIYAR_EGGER_U702_ST9',
+  'VIYAR_EGGER_H1180_ST37',
+  'VIYAR_EGGER_H3303_ST10',
+  'VIYAR_KRONO_5527_SN',
+  'VIYAR_KRONO_K003_PW',
+  'VIYAR_AGT_SUPRAMAT_CASHMERE',
+  'VIYAR_AGT_SUPRAMAT_WHITE',
+  'VIYAR_BELVISO_MDF_MAT_WHITE',
+  'VIYAR_BELVISO_JPULL_CASHMERE',
+  'VIYAR_BELVISO_FRAME_ANTHRACITE',
+  'VIYAR_FENIX_NTM_BLACK',
 ]);
 
-const WOOD_GRAIN_DECORS = new Set<DecorId>(['OAK_ARTISAN', 'OAK_HALIFAX', 'WALNUT_WARM']);
+const WOOD_GRAIN_DECORS = new Set<DecorId>([
+  'OAK_ARTISAN',
+  'OAK_HALIFAX',
+  'WALNUT_WARM',
+  'VIYAR_EGGER_H1180_ST37',
+  'VIYAR_EGGER_H3303_ST10',
+  'VIYAR_KRONO_5527_SN',
+  'VIYAR_KRONO_K003_PW',
+]);
 
 export async function parseProjectOrRawSheetFromBuffer(
   buffer: ArrayBuffer | Uint8Array,
@@ -258,7 +281,7 @@ export function validateStolarzProjectPayload(raw: unknown): StolarzProject | nu
       ? raw.dimensionDisplayMode
       : 'BOTH';
 
-  return {
+  const resultProject: StolarzProject = {
     id: raw.id,
     name: raw.name,
     clientName: typeof raw.clientName === 'string' ? raw.clientName : '',
@@ -276,6 +299,59 @@ export function validateStolarzProjectPayload(raw: unknown): StolarzProject | nu
     globalJoinery: raw.globalJoinery as unknown as CorpusJoineryRules,
     modules: validatedModules,
   };
+
+  if (Array.isArray(raw.fixtures)) {
+    const validatedFixtures: RoomFixture[] = [];
+    for (const fxRaw of raw.fixtures) {
+      if (!isPlainObject(fxRaw)) return null;
+      if (
+        typeof fxRaw.id !== 'string' ||
+        typeof fxRaw.code !== 'string' ||
+        typeof fxRaw.name !== 'string' ||
+        typeof fxRaw.kind !== 'string' ||
+        !Number.isFinite(Number(fxRaw.widthMm)) ||
+        Number(fxRaw.widthMm) <= 0 ||
+        !Number.isFinite(Number(fxRaw.heightMm)) ||
+        Number(fxRaw.heightMm) <= 0 ||
+        !Number.isFinite(Number(fxRaw.depthMm)) ||
+        Number(fxRaw.depthMm) <= 0
+      ) {
+        return null;
+      }
+      validatedFixtures.push(fxRaw as unknown as RoomFixture);
+    }
+    resultProject.fixtures = validatedFixtures;
+  }
+
+  if ('floorPlan' in raw && raw.floorPlan !== undefined) {
+    if (raw.floorPlan === null) {
+      resultProject.floorPlan = null;
+    } else if (
+      isPlainObject(raw.floorPlan) &&
+      typeof raw.floorPlan.imageDataUrl === 'string' &&
+      Array.isArray(raw.floorPlan.cropNorm)
+    ) {
+      resultProject.floorPlan = raw.floorPlan as unknown as FloorPlanConfig;
+    }
+  }
+
+  if (Array.isArray(raw.customDecors)) {
+    const validatedDecors: MaterialDecorSpec[] = [];
+    for (const decRaw of raw.customDecors) {
+      if (!isPlainObject(decRaw)) return null;
+      if (
+        typeof decRaw.id !== 'string' ||
+        typeof decRaw.name !== 'string' ||
+        typeof decRaw.hexColor !== 'string'
+      ) {
+        return null;
+      }
+      validatedDecors.push(decRaw as unknown as MaterialDecorSpec);
+    }
+    resultProject.customDecors = validatedDecors;
+  }
+
+  return resultProject;
 }
 
 /* ==========================================================================
@@ -1007,6 +1083,22 @@ function resolveDecorIdFromText(rawText: string, fallback: DecorId): DecorId {
   }
 
   const norm = stripDiacritics(rawText).toLowerCase();
+  if (/fenix/.test(norm)) return 'VIYAR_FENIX_NTM_BLACK';
+  if (/jpull|j-pull/.test(norm)) return 'VIYAR_BELVISO_JPULL_CASHMERE';
+  if (/shaker|ramiak/.test(norm)) return 'VIYAR_BELVISO_FRAME_ANTHRACITE';
+  if (/belviso/.test(norm)) return 'VIYAR_BELVISO_MDF_MAT_WHITE';
+  if (/agt|supramat/.test(norm)) {
+    return /biel|bial|white/.test(norm)
+      ? 'VIYAR_AGT_SUPRAMAT_WHITE'
+      : 'VIYAR_AGT_SUPRAMAT_CASHMERE';
+  }
+  if (/h3303|hamilton/.test(norm)) return 'VIYAR_EGGER_H3303_ST10';
+  if (/k003|craft/.test(norm)) return 'VIYAR_KRONO_K003_PW';
+  if (/w1000/.test(norm)) return 'VIYAR_EGGER_W1000_ST9';
+  if (/u702/.test(norm)) return 'VIYAR_EGGER_U702_ST9';
+  if (/h1180/.test(norm)) return 'VIYAR_EGGER_H1180_ST37';
+  if (/5527/.test(norm)) return 'VIYAR_KRONO_5527_SN';
+
   if (/halifax/.test(norm)) return 'OAK_HALIFAX';
   if (/artisan|dab/.test(norm)) return 'OAK_ARTISAN';
   if (/orzech|walnut/.test(norm)) return 'WALNUT_WARM';

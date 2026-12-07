@@ -26,5 +26,22 @@ export {
   type SummaryHardwareBarProps,
 } from './SummaryHardwareBar';
 
+export {
+  FloorPlanModal,
+  type ApplyFloorPlanPayload,
+  type FloorPlanModalProps,
+} from './FloorPlanModal';
+
+export {
+  ViyarCatalogModal,
+  type ViyarAssignTarget,
+  type ViyarCatalogModalProps,
+} from './ViyarCatalogModal';
+
+export {
+  TechnicalCrossSectionPanel,
+  type TechnicalCrossSectionPanelProps,
+} from './TechnicalCrossSectionPanel';
+
 export { AtticSlopeSchematicSvg, type AtticSlopeSchematicSvgProps } from './AtticSlopeSchematicSvg';
 export * from './Icons';

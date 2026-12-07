@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type {
   AtticSlopeSpec,
   BoardThicknessMm,
@@ -13,6 +13,7 @@ import type {
   GrainMode,
   HandleSystem,
   ProjectCalculationResult,
+  RoomFixture,
   SideSlopeMode,
   SlidingDoorFieldSpec,
   SlidingSystemSpec,
@@ -25,21 +26,23 @@ import {
   AngleBevelIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  FixtureSchematicThumb,
   PlusIcon,
   SlidersIcon,
   TrashIcon,
+  ViyarSwatchIcon,
 } from './Icons';
 import {
-  BOARD_DECOR_LIST,
   BOARD_THICKNESS_OPTIONS,
   clampNum,
-  DECOR_UI_LIST,
-  DECOR_UI_MAP,
   EDGE_THICKNESS_OPTIONS,
   formatMm,
+  getWorkspaceDecors,
   GRAIN_MODE_LABELS,
   HANDLE_SYSTEM_LABELS,
   MODULE_KIND_MAP,
+  resolveDecorUi,
+  ROOM_FIXTURE_MAP,
   RUNNER_LENGTH_OPTIONS,
 } from './workspaceConstants';
 
@@ -50,6 +53,9 @@ export interface CabinetInspectorPanelProps {
   onUpdateModule: (id: string, patch: Partial<CabinetModule>) => void;
   onUpdateGlobalGaps: (patch: Partial<GapRules>) => void;
   onUpdateGlobalJoinery: (patch: Partial<CorpusJoineryRules>) => void;
+  selectedFixture?: RoomFixture | null;
+  onUpdateFixture?: (id: string, patch: Partial<RoomFixture>) => void;
+  onOpenViyarCatalogModal?: () => void;
 }
 
 type InspectorTab = 'MODULE' | 'GLOBAL';
@@ -150,16 +156,36 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
   onUpdateModule,
   onUpdateGlobalGaps,
   onUpdateGlobalJoinery,
+  selectedFixture = null,
+  onUpdateFixture,
+  onOpenViyarCatalogModal,
 }) => {
-  const [activeTab, setActiveTab] = useState<InspectorTab>(selectedModule ? 'MODULE' : 'GLOBAL');
+  const [activeTab, setActiveTab] = useState<InspectorTab>(
+    selectedModule || selectedFixture ? 'MODULE' : 'GLOBAL'
+  );
   const [showAllWarnings, setShowAllWarnings] = useState<boolean>(false);
 
   useEffect(() => {
-    if (selectedModule?.id) {
+    if (selectedModule?.id || selectedFixture?.id) {
       setActiveTab('MODULE');
       setShowAllWarnings(false);
     }
-  }, [selectedModule?.id]);
+  }, [selectedModule?.id, selectedFixture?.id]);
+
+  const allDecors = useMemo(
+    () => getWorkspaceDecors(project.customDecors),
+    [project.customDecors]
+  );
+
+  const frontEligibleDecors = useMemo(
+    () => allDecors.filter((d) => d.id !== 'HDF_RAW'),
+    [allDecors]
+  );
+
+  const corpusEligibleDecors = useMemo(
+    () => allDecors.filter((d) => !d.isGlass && d.id !== 'HDF_RAW'),
+    [allDecors]
+  );
 
   const moduleWarnings = selectedModule
     ? [...calculation.warnings]
@@ -171,7 +197,16 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
         })
     : [];
 
+  const fixtureWarnings = selectedFixture
+    ? calculation.warnings.filter((w) => w.fixtureId === selectedFixture.id)
+    : [];
+
   const hasSlopeCollision = moduleWarnings.some((w) => w.code === 'SLOPE_DOOR_COLLISION');
+
+  const updateFix = (patch: Partial<RoomFixture>) => {
+    if (!selectedFixture || !onUpdateFixture) return;
+    onUpdateFixture(selectedFixture.id, patch);
+  };
 
   const updateMod = (patch: Partial<CabinetModule>) => {
     if (!selectedModule) return;
@@ -210,9 +245,11 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span className="section-title">Inspektor techniczny</span>
-          {selectedModule && (
+          {selectedModule ? (
             <span className="ws-module-code">{selectedModule.code}</span>
-          )}
+          ) : selectedFixture ? (
+            <span className="ws-fixture-code">{selectedFixture.code}</span>
+          ) : null}
         </div>
 
         <div className="tabs" role="tablist" aria-label="Tryb inspektora" style={{ width: '100%' }}>
@@ -224,7 +261,7 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
             style={{ flex: 1 }}
             onClick={() => setActiveTab('MODULE')}
           >
-            Wybrany moduł
+            {selectedFixture && !selectedModule ? 'Wybrany sprzęt / okno' : 'Wybrany moduł'}
           </button>
           <button
             type="button"
@@ -241,17 +278,277 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
       </div>
 
       {/* ====================================================================
-         TAB 1: SELECTED CABINET MODULE INSPECTOR
+         TAB 1: SELECTED CABINET MODULE OR ROOM FIXTURE INSPECTOR
          ==================================================================== */}
       {activeTab === 'MODULE' && (
         <div className="ws-inspector-scroll">
-          {!selectedModule ? (
+          {!selectedModule && selectedFixture ? (
+            <>
+              {fixtureWarnings.map((warn) => (
+                <div
+                  key={warn.id}
+                  className={`ws-warning-box ${
+                    warn.severity === 'ERROR' ? 'ws-warning-box-error' : ''
+                  }`}
+                >
+                  <div className="ws-warning-title">
+                    <AlertTriangleIcon size={14} />
+                    <span>{warn.title}</span>
+                  </div>
+                  <div className="ws-warning-msg">{warn.message}</div>
+                  {warn.recommendation && (
+                    <div className="ws-warning-rec">Zalecenie: {warn.recommendation}</div>
+                  )}
+                  {warn.code === 'WASHER_CLEARANCE_LOW' && selectedFixture.clearanceMm < 15 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-amber-outline"
+                      style={{ alignSelf: 'flex-start', marginTop: 4 }}
+                      onClick={() => updateFix({ clearanceMm: 15 })}
+                    >
+                      Ustaw luz wibracyjny 15 mm
+                    </button>
+                  )}
+                </div>
+              ))}
+
+              <CollapsibleSection
+                title="Wyposażenie AGD / RTV i przeszkody"
+                accent
+                badge={
+                  <span className="badge tabular-nums" style={{ color: '#38BDF8' }}>
+                    {ROOM_FIXTURE_MAP[selectedFixture.kind]?.shortLabel ?? selectedFixture.kind}
+                  </span>
+                }
+              >
+                {/* Quick Size Presets */}
+                {ROOM_FIXTURE_MAP[selectedFixture.kind]?.presets && (
+                  <div className="ws-field">
+                    <label className="field-label">Szybkie rozmiary standardowe</label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                      {ROOM_FIXTURE_MAP[selectedFixture.kind].presets.map((pr) => (
+                        <button
+                          key={pr.label}
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          onClick={() =>
+                            updateFix({
+                              widthMm: pr.widthMm,
+                              heightMm: pr.heightMm,
+                              depthMm: pr.depthMm,
+                              ...(pr.yMm !== undefined ? { yMm: pr.yMm } : {}),
+                              ...(pr.clearanceMm !== undefined
+                                ? { clearanceMm: pr.clearanceMm }
+                                : {}),
+                              ...(pr.doorSwingMm !== undefined
+                                ? { doorSwingMm: pr.doorSwingMm }
+                                : {}),
+                            })
+                          }
+                        >
+                          <FixtureSchematicThumb kind={selectedFixture.kind} size={13} />
+                          <span>{pr.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="ws-grid-2">
+                  <div className="ws-field">
+                    <label className="field-label">Symbol / kod</label>
+                    <input
+                      type="text"
+                      className="input tabular-nums"
+                      value={selectedFixture.code}
+                      onChange={(e) => updateFix({ code: e.target.value })}
+                    />
+                  </div>
+                  <div className="ws-field">
+                    <label className="field-label">Nazwa elementu</label>
+                    <input
+                      type="text"
+                      className="input"
+                      value={selectedFixture.name}
+                      onChange={(e) => updateFix({ name: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="ws-grid-3">
+                  <div className="ws-field">
+                    <label className="field-label">Szerokość</label>
+                    <div className="ws-input-unit-wrap">
+                      <input
+                        type="number"
+                        min={50}
+                        max={6000}
+                        step={10}
+                        className="input input-num"
+                        value={selectedFixture.widthMm}
+                        onChange={(e) =>
+                          updateFix({ widthMm: clampNum(Number(e.target.value), 50, 6000) })
+                        }
+                      />
+                      <span className="ws-input-unit">mm</span>
+                    </div>
+                  </div>
+
+                  <div className="ws-field">
+                    <label className="field-label">Wysokość</label>
+                    <div className="ws-input-unit-wrap">
+                      <input
+                        type="number"
+                        min={50}
+                        max={4200}
+                        step={10}
+                        className="input input-num"
+                        value={selectedFixture.heightMm}
+                        onChange={(e) =>
+                          updateFix({ heightMm: clampNum(Number(e.target.value), 50, 4200) })
+                        }
+                      />
+                      <span className="ws-input-unit">mm</span>
+                    </div>
+                  </div>
+
+                  <div className="ws-field">
+                    <label className="field-label">Głębokość</label>
+                    <div className="ws-input-unit-wrap">
+                      <input
+                        type="number"
+                        min={20}
+                        max={2000}
+                        step={10}
+                        className="input input-num"
+                        value={selectedFixture.depthMm}
+                        onChange={(e) =>
+                          updateFix({ depthMm: clampNum(Number(e.target.value), 20, 2000) })
+                        }
+                      />
+                      <span className="ws-input-unit">mm</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ws-grid-3">
+                  <div className="ws-field">
+                    <label className="field-label">Pozycja X</label>
+                    <div className="ws-input-unit-wrap">
+                      <input
+                        type="number"
+                        step={10}
+                        className="input input-num"
+                        value={selectedFixture.xMm}
+                        onChange={(e) =>
+                          updateFix({ xMm: clampNum(Number(e.target.value), -5000, 15000) })
+                        }
+                      />
+                      <span className="ws-input-unit">mm</span>
+                    </div>
+                  </div>
+
+                  <div className="ws-field">
+                    <label className="field-label">Wys. Y od podł.</label>
+                    <div className="ws-input-unit-wrap">
+                      <input
+                        type="number"
+                        step={10}
+                        className="input input-num"
+                        value={selectedFixture.yMm}
+                        onChange={(e) =>
+                          updateFix({ yMm: clampNum(Number(e.target.value), 0, 3800) })
+                        }
+                      />
+                      <span className="ws-input-unit">mm</span>
+                    </div>
+                  </div>
+
+                  <div className="ws-field">
+                    <label className="field-label">Pozycja Z</label>
+                    <div className="ws-input-unit-wrap">
+                      <input
+                        type="number"
+                        step={10}
+                        className="input input-num"
+                        value={selectedFixture.zMm}
+                        onChange={(e) =>
+                          updateFix({ zMm: clampNum(Number(e.target.value), -5000, 15000) })
+                        }
+                      />
+                      <span className="ws-input-unit">mm</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ws-field">
+                  <label className="field-label">
+                    Obrót elementu w pomieszczeniu (skrót <kbd>R</kbd>)
+                  </label>
+                  <div className="tabs" style={{ width: '100%' }}>
+                    {([0, 90, -90, 180] as Array<0 | 90 | -90 | 180>).map((deg) => (
+                      <button
+                        key={deg}
+                        type="button"
+                        className={`tab tabular-nums ${
+                          selectedFixture.rotationDeg === deg ? 'tab-active' : ''
+                        }`}
+                        style={{ flex: 1 }}
+                        onClick={() => updateFix({ rotationDeg: deg })}
+                      >
+                        {deg}°
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="ws-grid-2">
+                  <div className="ws-field">
+                    <label className="field-label">Luz montażowy / wibracyjny</label>
+                    <div className="ws-input-unit-wrap">
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        step={5}
+                        className="input input-num"
+                        value={selectedFixture.clearanceMm}
+                        onChange={(e) =>
+                          updateFix({ clearanceMm: clampNum(Number(e.target.value), 0, 200) })
+                        }
+                      />
+                      <span className="ws-input-unit">mm</span>
+                    </div>
+                  </div>
+
+                  <div className="ws-field">
+                    <label className="field-label">Zasięg otwierania drzwi</label>
+                    <div className="ws-input-unit-wrap">
+                      <input
+                        type="number"
+                        min={0}
+                        max={1600}
+                        step={10}
+                        className="input input-num"
+                        value={selectedFixture.doorSwingMm ?? 0}
+                        onChange={(e) => {
+                          const v = clampNum(Number(e.target.value), 0, 1600);
+                          updateFix({ doorSwingMm: v > 0 ? v : undefined });
+                        }}
+                      />
+                      <span className="ws-input-unit">mm</span>
+                    </div>
+                  </div>
+                </div>
+              </CollapsibleSection>
+            </>
+          ) : !selectedModule ? (
             <div className="ws-empty-state">
               <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--ink-primary)' }}>
-                Nie wybrano żadnego modułu
+                Nie wybrano szafki ani sprzętu AGD
               </div>
               <div style={{ fontSize: 'var(--text-xs)', maxWidth: '30ch' }}>
-                Kliknij szafkę w oknie 3D, na liście po lewej lub wiersz w tabeli rozkroju, aby edytować jej wymiary, skosy i okucia.
+                Kliknij szafkę lub sprzęt AGD/okno w scenie 3D (lub przeciągnij myszką), aby edytować wymiary i pozycję.
               </div>
               <button
                 type="button"
@@ -695,6 +992,29 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                   </div>
                 )}
 
+                {onOpenViyarCatalogModal && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                    }}
+                  >
+                    <span style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
+                      Płyty Egger / Kronospan i fronty BelViso Viyar:
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-amber-outline"
+                      onClick={onOpenViyarCatalogModal}
+                    >
+                      <ViyarSwatchIcon size={12} />
+                      <span>Katalog Viyar...</span>
+                    </button>
+                  </div>
+                )}
+
                 <div className="ws-grid-2">
                   <div className="ws-field">
                     <label className="field-label">Dekor frontów i widocznych</label>
@@ -702,8 +1022,11 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                       <span
                         className="ws-decor-swatch-lg"
                         style={{
-                          backgroundColor:
-                            DECOR_UI_MAP[selectedModule.frontDecorId]?.hexColor ?? '#ddd',
+                          backgroundColor: resolveDecorUi(
+                            selectedModule.frontDecorId,
+                            allDecors,
+                            project.customDecors
+                          ).hexColor,
                         }}
                       />
                       <select
@@ -711,9 +1034,10 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                         value={selectedModule.frontDecorId}
                         onChange={(e) => updateMod({ frontDecorId: e.target.value as DecorId })}
                       >
-                        {DECOR_UI_LIST.filter((d) => d.id !== 'HDF_RAW').map((d) => (
+                        {frontEligibleDecors.map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.name}
+                            {d.viyarArticleCode ? ` [${d.viyarArticleCode}]` : ''}
                           </option>
                         ))}
                       </select>
@@ -726,8 +1050,11 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                       <span
                         className="ws-decor-swatch-lg"
                         style={{
-                          backgroundColor:
-                            DECOR_UI_MAP[selectedModule.corpusDecorId]?.hexColor ?? '#ddd',
+                          backgroundColor: resolveDecorUi(
+                            selectedModule.corpusDecorId,
+                            allDecors,
+                            project.customDecors
+                          ).hexColor,
                         }}
                       />
                       <select
@@ -735,9 +1062,10 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                         value={selectedModule.corpusDecorId}
                         onChange={(e) => updateMod({ corpusDecorId: e.target.value as DecorId })}
                       >
-                        {BOARD_DECOR_LIST.map((d) => (
+                        {corpusEligibleDecors.map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.name}
+                            {d.viyarArticleCode ? ` [${d.viyarArticleCode}]` : ''}
                           </option>
                         ))}
                       </select>
@@ -1311,7 +1639,11 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                           {/* Live Door Elevation Preview */}
                           <div className="ws-muntin-preview" aria-hidden="true">
                             {sl.fields.map((fld) => {
-                              const dec = DECOR_UI_MAP[fld.decorId];
+                              const dec = resolveDecorUi(
+                                fld.decorId,
+                                allDecors,
+                                project.customDecors
+                              );
                               const pct = Math.round(fld.heightRatio * 100);
                               return (
                                 <div
@@ -1319,8 +1651,8 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                                   className="ws-muntin-preview-cell"
                                   style={{
                                     flex: Math.max(10, pct),
-                                    backgroundColor: dec?.hexColor ?? '#444',
-                                    backgroundImage: dec?.isReflective
+                                    backgroundColor: dec.hexColor,
+                                    backgroundImage: dec.isReflective
                                       ? 'linear-gradient(135deg, rgba(255,255,255,0.45) 0%, rgba(140,165,185,0.2) 50%, rgba(255,255,255,0.35) 100%)'
                                       : undefined,
                                   }}
@@ -1413,7 +1745,7 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                                         updateSliding({ fields: next });
                                       }}
                                     >
-                                      {DECOR_UI_LIST.filter((d) => d.id !== 'HDF_RAW').map((d) => (
+                                      {frontEligibleDecors.map((d) => (
                                         <option key={d.id} value={d.id}>
                                           {d.name}
                                         </option>

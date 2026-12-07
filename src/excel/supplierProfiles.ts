@@ -245,16 +245,31 @@ export function formatBevelSummaryPl(bevel?: BevelCutSpec): string {
   if (bevel.shape === 'BACK_SLOPE_TRAPEZOID') {
     const dBot = bevel.depthBottomMm !== undefined ? roundMm(bevel.depthBottomMm) : '—';
     const dTop = bevel.depthTopMm !== undefined ? roundMm(bevel.depthTopMm) : '—';
-    return `Skos tylny ∠${roundMm(bevel.bevelAngleDeg)}° (gł. dół ${dBot} / góra ${dTop} mm, L=${roundMm(bevel.heightLeftMm)} mm, skos ${roundMm(bevel.slopedEdgeLengthMm)} mm)`;
+    const rearKnee = Math.min(bevel.heightLeftMm, bevel.heightRightMm);
+    return `Skos tylny ∠${roundMm(bevel.bevelAngleDeg)}° (gł. dół ${dBot} / góra ${dTop} mm, H_tył=${roundMm(rearKnee)} mm, skos ${roundMm(bevel.slopedEdgeLengthMm)} mm)`;
   }
   return `Skos ∠${roundMm(bevel.bevelAngleDeg)}° (wys. L=${roundMm(bevel.heightLeftMm)} / P=${roundMm(bevel.heightRightMm)} mm, krawędź skośna ${roundMm(bevel.slopedEdgeLengthMm)} mm)`;
 }
 
 export function buildWorkshopNotes(part: CutlistPart): string {
   const segments: string[] = [];
+  if (part.frontMillingProfile && part.frontMillingProfile !== 'FLAT') {
+    const millingName =
+      part.frontMillingProfile === 'BELVISO_JPULL'
+        ? 'Frez BelViso J-Pull'
+        : part.frontMillingProfile === 'BELVISO_SHAKER_FRAME'
+          ? 'Frez BelViso Ramiak/Shaker'
+          : 'Frez BelViso Mikro-ramka';
+    segments.push(millingName);
+  }
+  if (part.groove) {
+    segments.push(
+      `Nut HDF ${roundMm(part.groove.widthMm)}×${roundMm(part.groove.depthMm)} mm (ods. ${roundMm(part.groove.offsetFromEdgeMm)} mm)`
+    );
+  }
   if (part.bevel) {
     segments.push(formatBevelSummaryPl(part.bevel));
-    if (part.bevel.notes && !segments[0].includes(part.bevel.notes)) {
+    if (part.bevel.notes && !segments[segments.length - 1].includes(part.bevel.notes)) {
       segments.push(part.bevel.notes);
     }
   }
@@ -269,6 +284,9 @@ export function buildSupplierPartNotes(
   dimensionMode: ExcelExportOptions['dimensionMode']
 ): string {
   const segments: string[] = [`${part.moduleCode}: ${part.partName}`];
+  if (part.viyarArticleCode) {
+    segments.push(`Viyar art. ${part.viyarArticleCode}`);
+  }
   const hasEdges =
     part.edgeD1Mm > 0 || part.edgeD2Mm > 0 || part.edgeS1Mm > 0 || part.edgeS2Mm > 0;
 
@@ -280,6 +298,12 @@ export function buildSupplierPartNotes(
         `Wym. cięcia (gotowy: ${roundMm(part.lengthFinishedMm)}x${roundMm(part.widthFinishedMm)})`
       );
     }
+  }
+  if (part.frontMillingProfile && part.frontMillingProfile !== 'FLAT') {
+    segments.push(`Frez: ${part.frontMillingProfile}`);
+  }
+  if (part.groove) {
+    segments.push(`Nut ${roundMm(part.groove.widthMm)}x${roundMm(part.groove.depthMm)}mm`);
   }
   if (part.bevel) {
     segments.push(formatBevelSummaryPl(part.bevel));
@@ -296,12 +320,16 @@ export function buildSupplierPartNotes(
 export function estimateSheets2800x2070WithWaste(
   netAreaM2: number,
   category: PartCategory,
-  wasteFactorPercent: number
+  wasteFactorPercent: number,
+  sheetLengthMm: number = 2800,
+  sheetWidthMm: number = 2070
 ): number {
   if (netAreaM2 <= 0 || category === 'GLASS_MIRROR') {
     return 0;
   }
-  const sheetAreaM2 = 2.8 * 2.07; // 5.796 m²
+  const safeL = sheetLengthMm > 0 ? sheetLengthMm : 2800;
+  const safeW = sheetWidthMm > 0 ? sheetWidthMm : 2070;
+  const sheetAreaM2 = (safeL * safeW) / 1_000_000;
   const grossAreaM2 = netAreaM2 * (1 + Math.max(0, wasteFactorPercent) / 100);
   return Math.max(1, Math.ceil(grossAreaM2 / sheetAreaM2));
 }

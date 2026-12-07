@@ -5,9 +5,11 @@ import {
   EngineeringWarning,
   HardwareItem,
   HingeDrillingSpec,
+  MaterialDecorSpec,
   MaterialGroupSummary,
   ProjectCalculationResult,
 } from '../types/domain';
+import { getDecorSpec } from './decorCatalog';
 import {
   computePartEdgeMetersByThickness,
   round1,
@@ -224,29 +226,36 @@ export function consolidateHardware(rawHardware: HardwareItem[]): HardwareItem[]
 }
 
 /**
- * Validates that no board exceeds standard 2800x2070 mm sheet format.
+ * Validates that no board exceeds its material's commercial sheet format (default 2800×2070 mm).
  */
 export function collectBoardSizeWarnings(
-  parts: CutlistPart[]
+  parts: CutlistPart[],
+  customDecors?: MaterialDecorSpec[]
 ): EngineeringWarning[] {
   const warnings: EngineeringWarning[] = [];
   let seq = 0;
 
   for (const part of parts) {
+    const decor = getDecorSpec(part.decorId, customDecors);
+    const sheetLengthMm = decor.sheetLengthMm ?? STANDARD_SHEET_LENGTH_MM;
+    const sheetWidthMm = decor.sheetWidthMm ?? STANDARD_SHEET_WIDTH_MM;
+
     const maxDim = Math.max(part.lengthCutMm, part.widthCutMm);
     const minDim = Math.min(part.lengthCutMm, part.widthCutMm);
 
-    // Note: if grain is fixed along LENGTH, lengthCutMm cannot exceed 2800 and widthCutMm cannot exceed 2070
+    // Grain-locked orientation applies ONLY when the material actually has directional wood grain
+    const isDirectionalGrain = decor.hasWoodGrain;
     const exceedsGrainOriented =
+      isDirectionalGrain &&
       part.grainMode === 'LENGTH' &&
-      (part.lengthCutMm > STANDARD_SHEET_LENGTH_MM ||
-        part.widthCutMm > STANDARD_SHEET_WIDTH_MM);
+      (part.lengthCutMm > sheetLengthMm || part.widthCutMm > sheetWidthMm);
     const exceedsWidthGrain =
+      isDirectionalGrain &&
       part.grainMode === 'WIDTH' &&
-      (part.widthCutMm > STANDARD_SHEET_LENGTH_MM ||
-        part.lengthCutMm > STANDARD_SHEET_WIDTH_MM);
+      (part.widthCutMm > sheetLengthMm || part.lengthCutMm > sheetWidthMm);
     const exceedsAnyRotation =
-      maxDim > STANDARD_SHEET_LENGTH_MM || minDim > STANDARD_SHEET_WIDTH_MM;
+      maxDim > Math.max(sheetLengthMm, sheetWidthMm) ||
+      minDim > Math.min(sheetLengthMm, sheetWidthMm);
 
     if (exceedsAnyRotation || exceedsGrainOriented || exceedsWidthGrain) {
       seq += 1;
@@ -256,8 +265,8 @@ export function collectBoardSizeWarnings(
         moduleId: part.moduleId,
         moduleCode: part.moduleCode,
         code: 'BOARD_SIZE_EXCEEDED',
-        title: `Przekroczony format arkusza 2800×2070 mm (${part.symbol})`,
-        message: `Formatka "${part.partName}" (${part.lengthCutMm}×${part.widthCutMm} mm, słój: ${part.grainMode}) przekracza wymiar handlowy płyty 2800×2070 mm.`,
+        title: `Przekroczony format arkusza ${sheetLengthMm}×${sheetWidthMm} mm (${part.symbol})`,
+        message: `Formatka "${part.partName}" (${part.lengthCutMm}×${part.widthCutMm} mm, słój: ${part.grainMode}) przekracza wymiar handlowy płyty ${decor.name} (${sheetLengthMm}×${sheetWidthMm} mm).`,
         recommendation:
           'Podziel element na dwie części (np. dodaj pawlacz górny, podziel cokół/blendę lub zmień kierunek usłojenia).',
       });
@@ -343,9 +352,13 @@ export function validateModuleDimensions(
 }
 
 /**
- * Aggregates CutlistPart[] into MaterialGroupSummary[] and project-level totals.
+ * Aggregates CutlistPart[] into MaterialGroupSummary[] (using each material's actual Viyar sheet size!)
+ * and project-level totals.
  */
-export function buildMaterialSummariesAndTotals(parts: CutlistPart[]): {
+export function buildMaterialSummariesAndTotals(
+  parts: CutlistPart[],
+  customDecors?: MaterialDecorSpec[]
+): {
   materialSummaries: MaterialGroupSummary[];
   totals: ProjectCalculationResult['totals'];
 } {
@@ -418,18 +431,25 @@ export function buildMaterialSummariesAndTotals(parts: CutlistPart[]): {
       roundedEdges[thk] = round2(meters);
     }
 
+    const decor = getDecorSpec(summary.decorId, customDecors);
+    const sheetLengthMm = decor.sheetLengthMm ?? STANDARD_SHEET_LENGTH_MM;
+    const sheetWidthMm = decor.sheetWidthMm ?? STANDARD_SHEET_WIDTH_MM;
+    const sheetAreaM2 =
+      (sheetLengthMm * sheetWidthMm) / 1_000_000 || STANDARD_SHEET_AREA_M2;
+
     const estimatedSheets2800x2070 =
       summary.category === 'GLASS_MIRROR' || netAreaM2 <= 0
         ? 0
-        : Math.ceil(
-            (netAreaM2 * DEFAULT_SHEET_WASTE_FACTOR) / STANDARD_SHEET_AREA_M2
-          );
+        : Math.ceil((netAreaM2 * DEFAULT_SHEET_WASTE_FACTOR) / sheetAreaM2);
 
     return {
       ...summary,
       netAreaM2,
       estimatedSheets2800x2070,
       edgeMetersByThickness: roundedEdges,
+      viyarArticleCode: decor.viyarArticleCode,
+      sheetLengthMm,
+      sheetWidthMm,
     };
   });
 

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import type { ProjectCalculationResult } from '../../types/domain';
+import React, { useMemo, useState } from 'react';
+import type { ProjectCalculationResult, StolarzProject } from '../../types/domain';
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -7,26 +7,41 @@ import {
   ChevronUpIcon,
 } from './Icons';
 import {
-  DECOR_UI_MAP,
   formatM2,
   formatMb,
   formatMm,
+  getWorkspaceDecors,
   HARDWARE_CATEGORY_LABELS,
+  resolveDecorUi,
 } from './workspaceConstants';
 
 export interface SummaryHardwareBarProps {
   calculation: ProjectCalculationResult;
   onSelectModule: (id: string | null) => void;
+  project?: StolarzProject;
+  onSelectFixture?: (id: string | null) => void;
 }
 
 export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
   calculation,
   onSelectModule,
+  project,
+  onSelectFixture,
 }) => {
   const [expanded, setExpanded] = useState<boolean>(false);
 
+  const allDecors = useMemo(
+    () => getWorkspaceDecors(project?.customDecors),
+    [project?.customDecors]
+  );
+
   const { totals, materialSummaries, hardware, warnings } = calculation;
-  const collisionCount = warnings.filter((w) => w.code === 'SLOPE_DOOR_COLLISION').length;
+  const collisionCount = warnings.filter(
+    (w) =>
+      w.code === 'SLOPE_DOOR_COLLISION' ||
+      w.code === 'FIXTURE_COLLISION' ||
+      w.code === 'WASHER_CLEARANCE_LOW'
+  ).length;
 
   return (
     <footer
@@ -74,14 +89,14 @@ export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
               <AlertTriangleIcon size={12} />
               <span>
                 {collisionCount > 0
-                  ? `Kolizja ze skosem (${collisionCount}) · Uwagi: ${warnings.length}`
+                  ? `Kolizje (${collisionCount}) · Uwagi: ${warnings.length}`
                   : `Ostrzeżenia technologiczne: ${warnings.length}`}
               </span>
             </span>
           ) : (
             <span className="badge badge-ok">
               <CheckCircleIcon size={12} />
-              <span>Geometria i okucia bez kolizji</span>
+              <span>Geometria, AGD i okucia bez kolizji</span>
             </span>
           )}
         </div>
@@ -100,10 +115,10 @@ export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
       {/* Collapsible 3-Column Industrial Summary Strip */}
       {expanded && (
         <div className="ws-summary-grid">
-          {/* Column 1: Board Materials, Sheets (2800x2070) & Edge Tape */}
+          {/* Column 1: Board Materials, Viyar Sheets & Edge Tape */}
           <div className="ws-summary-col">
             <div className="ws-summary-col-title">
-              <span>Płyty meblowe (arkusz 2800×2070 +18%)</span>
+              <span>Płyty i fronty Viyar (arkusze +18%)</span>
               <span className="tabular-nums">{materialSummaries.length} poz.</span>
             </div>
             <div className="ws-summary-col-scroll">
@@ -113,10 +128,14 @@ export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
                 </div>
               ) : (
                 materialSummaries.map((mat) => {
-                  const dec = DECOR_UI_MAP[mat.decorId];
+                  const dec = resolveDecorUi(mat.decorId, allDecors, project?.customDecors);
                   const edgeEntries = Object.entries(mat.edgeMetersByThickness).filter(
                     ([, meters]) => meters > 0.01
                   );
+                  const sheetDim =
+                    mat.sheetLengthMm && mat.sheetWidthMm
+                      ? `${mat.sheetLengthMm}×${mat.sheetWidthMm}`
+                      : '2800×2070';
 
                   return (
                     <div key={mat.key} className="ws-mat-row">
@@ -130,7 +149,7 @@ export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
                       >
                         <span
                           className="ws-swatch-dot"
-                          style={{ backgroundColor: dec?.hexColor ?? '#ccc' }}
+                          style={{ backgroundColor: dec.hexColor }}
                         />
                         <span
                           style={{
@@ -139,7 +158,9 @@ export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
                           }}
-                          title={`${mat.materialName} ${mat.thicknessMm} mm`}
+                          title={`${mat.materialName} ${mat.thicknessMm} mm (${sheetDim})${
+                            mat.viyarArticleCode ? ` · art. ${mat.viyarArticleCode}` : ''
+                          }`}
                         >
                           {mat.materialName}
                         </span>
@@ -159,8 +180,8 @@ export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
                           {formatM2(mat.netAreaM2)} m²
                         </span>
                         {mat.estimatedSheets2800x2070 > 0 && (
-                          <span className="badge badge-amber">
-                            {mat.estimatedSheets2800x2070} płyt
+                          <span className="badge badge-amber" title={`Format arkusza: ${sheetDim} mm`}>
+                            {mat.estimatedSheets2800x2070} ark.
                           </span>
                         )}
                         {edgeEntries.map(([th, mb]) => (
@@ -219,10 +240,10 @@ export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
             </div>
           </div>
 
-          {/* Column 3: Engineering & Attic Collision Warnings */}
+          {/* Column 3: Engineering, Attic & Appliance Collision Warnings */}
           <div className="ws-summary-col">
             <div className="ws-summary-col-title">
-              <span>Ostrzeżenia technologiczne</span>
+              <span>Ostrzeżenia technologiczne i AGD</span>
               <span className="tabular-nums">{warnings.length}</span>
             </div>
             <div className="ws-summary-col-scroll">
@@ -242,39 +263,52 @@ export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
                 >
                   <CheckCircleIcon size={15} />
                   <span>
-                    Brak kolizji ze skosem dachu, puszki Ø35 mieszczą się na prostych odcinkach, a
-                    wymiary nie przekraczają formatu płyty.
+                    Brak kolizji ze skosem dachu ani sprzętami AGD/oknami, puszki Ø35 mieszczą się
+                    na prostych odcinkach, a formatki mieszczą się na arkuszach Viyar.
                   </span>
                 </div>
               ) : (
                 warnings.map((w) => {
-                  const isCrit = w.severity === 'ERROR' || w.code === 'SLOPE_DOOR_COLLISION';
+                  const isCrit =
+                    w.severity === 'ERROR' ||
+                    w.code === 'SLOPE_DOOR_COLLISION' ||
+                    w.code === 'FIXTURE_COLLISION' ||
+                    w.code === 'WASHER_CLEARANCE_LOW';
+                  const clickable = Boolean(w.moduleId || w.fixtureId);
+
+                  const handleSelectTarget = () => {
+                    if (w.moduleId) {
+                      onSelectModule(w.moduleId);
+                    } else if (w.fixtureId && onSelectFixture) {
+                      onSelectFixture(w.fixtureId);
+                    }
+                  };
+
                   return (
                     <div
                       key={w.id}
-                      role={w.moduleId ? 'button' : undefined}
-                      tabIndex={w.moduleId ? 0 : undefined}
+                      role={clickable ? 'button' : undefined}
+                      tabIndex={clickable ? 0 : undefined}
                       className={`ws-warning-box ${isCrit ? 'ws-warning-box-error' : ''} ${
-                        w.moduleId ? 'ws-warn-clickable' : ''
+                        clickable ? 'ws-warn-clickable' : ''
                       }`}
-                      onClick={() => {
-                        if (w.moduleId) onSelectModule(w.moduleId);
-                      }}
+                      onClick={handleSelectTarget}
                       onKeyDown={(e) => {
-                        if (w.moduleId && (e.key === 'Enter' || e.key === ' ')) {
+                        if (clickable && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
-                          onSelectModule(w.moduleId);
+                          handleSelectTarget();
                         }
                       }}
                       title={
-                        w.moduleId
-                          ? 'Kliknij, aby zaznaczyć tę szafkę w projekcie i otworzyć jej inspektor'
+                        clickable
+                          ? 'Kliknij, aby zaznaczyć ten element i otworzyć jego inspektor'
                           : undefined
                       }
                     >
                       <div className="ws-warning-title">
                         <AlertTriangleIcon size={13} />
                         {w.moduleCode && <span className="ws-module-code">{w.moduleCode}</span>}
+                        {w.fixtureCode && <span className="ws-fixture-code">{w.fixtureCode}</span>}
                         <span>{w.title}</span>
                       </div>
                       <div className="ws-warning-msg">{w.message}</div>

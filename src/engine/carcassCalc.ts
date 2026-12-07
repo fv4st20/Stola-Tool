@@ -1,6 +1,7 @@
 import {
   CabinetModule,
   CorpusJoineryRules,
+  PartGrooveSpec,
 } from '../types/domain';
 import {
   addHardware,
@@ -23,6 +24,25 @@ export function getInternalBackDeductionMm(
     return joinery.backGrooveSetbackMm + joinery.hdfThicknessMm;
   }
   return 0;
+}
+
+/**
+ * Builds CNC back-HDF groove descriptor (`PartGrooveSpec`) on inner faces of sides and top/bottom panels
+ * whenever `joinery.backMountMode === 'GROOVED'`.
+ */
+export function buildBackHdfGrooveSpec(
+  joinery: CorpusJoineryRules
+): PartGrooveSpec | undefined {
+  if (joinery.backMountMode !== 'GROOVED') {
+    return undefined;
+  }
+  return {
+    face: 'FRONT',
+    axis: 'LENGTH',
+    offsetFromEdgeMm: joinery.backGrooveSetbackMm,
+    widthMm: joinery.hdfThicknessMm + 1,
+    depthMm: joinery.backGrooveDepthMm,
+  };
 }
 
 export interface TrimGenerationOptions {
@@ -266,6 +286,7 @@ function generateCornerLCarcass(
 
   const isBottomThrough = joinery.assemblyMode === 'BOTTOM_THROUGH';
   const sideH = isBottomThrough ? H - T : H;
+  const hdfGroove = buildBackHdfGrooveSpec(joinery);
 
   addPart(acc, {
     module,
@@ -279,6 +300,7 @@ function generateCornerLCarcass(
     edgeD1Mm: edge,
     edgeS1Mm: edge,
     edgeS2Mm: edge,
+    groove: hdfGroove,
     notes: isBottomThrough ? 'Bok stojący na wieńcu dolnym' : 'Bok przelotowy',
   });
 
@@ -294,6 +316,7 @@ function generateCornerLCarcass(
     edgeD1Mm: edge,
     edgeS1Mm: edge,
     edgeS2Mm: edge,
+    groove: hdfGroove,
     notes: isBottomThrough ? 'Bok stojący na wieńcu dolnym' : 'Bok przelotowy',
   });
 
@@ -326,6 +349,7 @@ function generateCornerLCarcass(
     widthFinishedMm: D,
     edgeD1Mm: edge,
     edgeS1Mm: isBottomThrough ? edge : 0,
+    groove: hdfGroove,
     notes: ' Część A wieńca dolnego szafki L',
   });
 
@@ -340,6 +364,7 @@ function generateCornerLCarcass(
     widthFinishedMm: D,
     edgeD1Mm: edge,
     edgeS2Mm: isBottomThrough ? edge : 0,
+    groove: hdfGroove,
     notes: 'Łączony mimośrodowo z wieńcem A',
   });
 
@@ -540,6 +565,7 @@ export function generateKitchenCarcassAndTrims(
 
   const isBottomThrough = joinery.assemblyMode === 'BOTTOM_THROUGH';
   const sideHeight = isBottomThrough ? H - T : H;
+  const hdfGroove = buildBackHdfGrooveSpec(joinery);
 
   // 1. Left & Right Carcass Sides
   addPart(acc, {
@@ -554,6 +580,7 @@ export function generateKitchenCarcassAndTrims(
     edgeD1Mm: edge,
     edgeS1Mm: edge,
     edgeS2Mm: isBottomThrough ? 0 : edge,
+    groove: hdfGroove,
     notes: [
       isBottomThrough ? 'Bok stojący na wieńcu dolnym' : 'Bok przelotowy',
       grooveNote,
@@ -574,6 +601,7 @@ export function generateKitchenCarcassAndTrims(
     edgeD1Mm: edge,
     edgeS1Mm: edge,
     edgeS2Mm: isBottomThrough ? 0 : edge,
+    groove: hdfGroove,
     notes: [
       isBottomThrough ? 'Bok stojący na wieńcu dolnym' : 'Bok przelotowy',
       grooveNote,
@@ -596,6 +624,7 @@ export function generateKitchenCarcassAndTrims(
     edgeD1Mm: edge,
     edgeS1Mm: isBottomThrough ? edge : 0,
     edgeS2Mm: isBottomThrough ? edge : 0,
+    groove: hdfGroove,
     notes: [
       isBottomThrough ? 'Wieniec dolny przelotowy pod bokami' : 'Wieniec wpuszczany między boki',
       grooveNote,
@@ -661,6 +690,7 @@ export function generateKitchenCarcassAndTrims(
       lengthFinishedMm: innerW,
       widthFinishedMm: D,
       edgeD1Mm: edge,
+      groove: hdfGroove,
       notes: grooveNote || 'Wieniec górny pełny',
     });
   }

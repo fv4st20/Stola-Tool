@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { DimensionDisplayMode, StolarzProject } from '../../types/domain';
 import {
+  BlueprintPlanIcon,
   BrandCaliperIcon,
   ChevronDownIcon,
   FolderOpenIcon,
@@ -10,6 +11,8 @@ import {
   SaveDiskIcon,
   SpreadsheetIcon,
   UndoIcon,
+  ViyarExportIcon,
+  ViyarSwatchIcon,
 } from './Icons';
 import { clampNum, formatMm } from './workspaceConstants';
 
@@ -31,12 +34,15 @@ export interface TopToolbarProps {
   onOpenExcelModal: () => void;
   onSaveProjectJson: () => void;
   onLoadProjectJson: () => void;
+  onOpenFloorPlanModal?: () => void;
+  onOpenViyarCatalogModal?: () => void;
+  onOpenViyarExportModal?: () => void;
 }
 
 const DIMENSION_MODES: Array<{ mode: DimensionDisplayMode; label: string; title: string }> = [
   {
     mode: 'BOTH',
-    label: 'Oba wym.',
+    label: 'Oba',
     title: 'Pokazuj wymiar gotowy (z okleiną) oraz wymiar cięcia (bez okleiny)',
   },
   {
@@ -56,6 +62,12 @@ const RULER_STOPS_MM = [
   1800, 1900, 2000, 2100, 2200, 2300, 2400,
 ];
 
+const compactBtnStyle: React.CSSProperties = {
+  height: 27,
+  padding: '0 7px',
+  fontSize: '11.5px',
+};
+
 export const TopToolbar: React.FC<TopToolbarProps> = ({
   project,
   canUndo,
@@ -68,6 +80,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onOpenExcelModal,
   onSaveProjectJson,
   onLoadProjectJson,
+  onOpenFloorPlanModal,
+  onOpenViyarCatalogModal,
+  onOpenViyarExportModal,
 }) => {
   const [openPopover, setOpenPopover] = useState<'ROOM' | 'PRESETS' | null>(null);
   const toolbarRef = useRef<HTMLElement | null>(null);
@@ -109,18 +124,20 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     onUpdateProjectMeta({ [field]: clampNum(Math.round(parsed), min, max) });
   };
 
+  const hasActiveFloorPlan = Boolean(project.floorPlan);
+
   return (
     <header className="ws-toolbar" ref={toolbarRef}>
       <div className="ws-toolbar-main">
-        {/* Left: Brand + Project & Client Metadata + Room Popover + Presets */}
+        {/* Left: Brand + Project/Client + Room + Rzut Domu + Płyty Viyar + Presets */}
         <div className="ws-toolbar-group">
           <div className="ws-brand">
-            <span className="ws-brand-mark" title="StolarzCAD 3D · Rozkrój i wizualizacja">
-              <BrandCaliperIcon size={18} />
+            <span className="ws-brand-mark" title="StolarzCAD 3D · Rozkrój i ViyarPro">
+              <BrandCaliperIcon size={17} />
             </span>
             <div>
               <div className="ws-brand-title">StolarzCAD</div>
-              <span className="ws-brand-sub">3D · Rozkrój mm</span>
+              <span className="ws-brand-sub">3D · ViyarPro</span>
             </div>
           </div>
 
@@ -130,6 +147,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               <input
                 type="text"
                 className="ws-inline-input"
+                style={{ width: 96 }}
                 value={project.name}
                 placeholder="Nazwa projektu"
                 aria-label="Nazwa projektu"
@@ -142,8 +160,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               <input
                 type="text"
                 className="ws-inline-input ws-inline-input-client"
+                style={{ width: 72 }}
                 value={project.clientName}
-                placeholder="Zlecenie / klient"
+                placeholder="Klient"
                 aria-label="Nazwa klienta"
                 onChange={(e) => onUpdateProjectMeta({ clientName: e.target.value })}
               />
@@ -155,7 +174,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             <button
               type="button"
               className={`btn btn-secondary ${openPopover === 'ROOM' ? 'btn-amber-outline' : ''}`}
-              style={{ padding: '0 8px' }}
+              style={compactBtnStyle}
               aria-expanded={openPopover === 'ROOM'}
               aria-haspopup="dialog"
               onClick={() => setOpenPopover((prev) => (prev === 'ROOM' ? null : 'ROOM'))}
@@ -163,14 +182,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 project.roomHeightMm
               )}×${formatMm(project.roomDepthMm)} mm · Blat ${project.kitchenCountertopThicknessMm} mm`}
             >
-              <RulerRoomIcon size={14} />
+              <RulerRoomIcon size={13} />
               <span className="tabular-nums">
                 {formatMm(project.roomWidthMm)}×{formatMm(project.roomHeightMm)}
               </span>
-              <span style={{ color: 'var(--ink-muted)', fontSize: '11px' }}>
-                B<strong className="tabular-nums">{project.kitchenCountertopThicknessMm}</strong>
-              </span>
-              <ChevronDownIcon size={12} />
+              <ChevronDownIcon size={11} />
             </button>
 
             {openPopover === 'ROOM' && (
@@ -202,12 +218,12 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                         id="room-width-input"
                         type="number"
                         min={600}
-                        max={12000}
+                        max={15000}
                         step={10}
                         className="input input-num"
                         value={project.roomWidthMm}
                         onChange={(e) =>
-                          handleNumericRoomPatch('roomWidthMm', e.target.value, 600, 12000)
+                          handleNumericRoomPatch('roomWidthMm', e.target.value, 600, 15000)
                         }
                       />
                       <span className="ws-input-unit">mm</span>
@@ -243,13 +259,13 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                       <input
                         id="room-depth-input"
                         type="number"
-                        min={800}
-                        max={8000}
+                        min={600}
+                        max={15000}
                         step={50}
                         className="input input-num"
                         value={project.roomDepthMm}
                         onChange={(e) =>
-                          handleNumericRoomPatch('roomDepthMm', e.target.value, 800, 8000)
+                          handleNumericRoomPatch('roomDepthMm', e.target.value, 600, 15000)
                         }
                       />
                       <span className="ws-input-unit">mm</span>
@@ -317,20 +333,49 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             )}
           </div>
 
+          {/* V2: Floor Plan Blueprint Modal Trigger */}
+          {onOpenFloorPlanModal && (
+            <button
+              type="button"
+              className={`btn ${hasActiveFloorPlan ? 'btn-amber-outline' : 'btn-secondary'}`}
+              style={compactBtnStyle}
+              onClick={onOpenFloorPlanModal}
+              title="Wgraj rzut domu JPG/PNG, skalibruj skalę 2 punktami i wylicz skos z linii H=140/H=220 cm"
+            >
+              <BlueprintPlanIcon size={13} />
+              <span>Rzut domu</span>
+              {hasActiveFloorPlan && <span className="ws-dot-active" />}
+            </button>
+          )}
+
+          {/* V2: Viyar Board & Front Catalog Trigger */}
+          {onOpenViyarCatalogModal && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={compactBtnStyle}
+              onClick={onOpenViyarCatalogModal}
+              title="Katalog płyt Egger/Kronospan, frontów BelViso MDF i AGT z oferty Viyar.pl + kreator własnych płyt"
+            >
+              <ViyarSwatchIcon size={13} />
+              <span>Płyty Viyar</span>
+            </button>
+          )}
+
           {/* Starter Presets Selector */}
           <div className="ws-popover-anchor">
             <button
               type="button"
               className={`btn btn-secondary ${openPopover === 'PRESETS' ? 'btn-amber-outline' : ''}`}
-              style={{ padding: '0 8px' }}
+              style={compactBtnStyle}
               aria-expanded={openPopover === 'PRESETS'}
               aria-haspopup="menu"
               onClick={() => setOpenPopover((prev) => (prev === 'PRESETS' ? null : 'PRESETS'))}
-              title="Wczytaj gotowy projekt startowy (kuchnia L, poddasze ze skosem, szafa przesuwna)"
+              title="Wczytaj gotowy projekt startowy (rzut domu parter/poddasze, kuchnia L, szafa przesuwna)"
             >
-              <PresetLayersIcon size={14} />
-              <span>Projekty startowe</span>
-              <ChevronDownIcon size={12} />
+              <PresetLayersIcon size={13} />
+              <span>Projekty</span>
+              <ChevronDownIcon size={11} />
             </button>
 
             {openPopover === 'PRESETS' && (
@@ -338,7 +383,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 className="ws-popover"
                 role="menu"
                 aria-label="Gotowe projekty startowe"
-                style={{ width: 340 }}
+                style={{ width: 350 }}
               >
                 <div
                   style={{
@@ -348,7 +393,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                     marginBottom: 'var(--space-2)',
                   }}
                 >
-                  <span className="section-title">Szablony zabudów stolarskich</span>
+                  <span className="section-title">Szablony zabudów i rzutów domu</span>
                   <kbd>Esc</kbd>
                 </div>
 
@@ -380,29 +425,30 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           </div>
         </div>
 
-        {/* Center/Right: Undo/Redo + Dimension Display Mode + JSON + Excel CTA */}
+        {/* Right: Undo/Redo + Dimension Mode + JSON + ViyarPro + Excel CTA */}
         <div className="ws-toolbar-group">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
             <button
               type="button"
               className="btn btn-secondary"
+              style={compactBtnStyle}
               disabled={!canUndo}
               onClick={onUndo}
               title="Cofnij ostatnią zmianę (Ctrl+Z)"
             >
-              <UndoIcon size={14} />
-              <span>Cofnij</span>
+              <UndoIcon size={13} />
               <kbd>Ctrl+Z</kbd>
             </button>
             <button
               type="button"
               className="btn btn-secondary btn-icon"
+              style={{ width: 27, height: 27 }}
               disabled={!canRedo}
               onClick={onRedo}
               aria-label="Ponów zmianę (Ctrl+Y)"
               title="Ponów cofniętą zmianę (Ctrl+Y)"
             >
-              <RedoIcon size={14} />
+              <RedoIcon size={13} />
             </button>
           </div>
 
@@ -419,6 +465,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   role="tab"
                   aria-selected={isActive}
                   className={`tab ${isActive ? 'tab-active' : ''}`}
+                  style={{ padding: '0 6px', height: 22 }}
                   title={item.title}
                   onClick={() => onUpdateProjectMeta({ dimensionDisplayMode: item.mode })}
                 >
@@ -431,39 +478,53 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           <div className="ws-divider-v" />
 
           {/* JSON Save / Open */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
             <button
               type="button"
-              className="btn btn-secondary"
-              style={{ padding: '0 8px' }}
+              className="btn btn-secondary btn-icon"
+              style={{ width: 27, height: 27 }}
               onClick={onLoadProjectJson}
+              aria-label="Wczytaj plik projektu (.json)"
               title="Wczytaj plik projektu StolarzCAD (.json)"
             >
               <FolderOpenIcon size={14} />
-              <span>Wczytaj</span>
             </button>
             <button
               type="button"
-              className="btn btn-secondary"
-              style={{ padding: '0 8px' }}
+              className="btn btn-secondary btn-icon"
+              style={{ width: 27, height: 27 }}
               onClick={onSaveProjectJson}
+              aria-label="Zapisz plik projektu (.json)"
               title="Zapisz pełny projekt do pliku lokalnego (.json)"
             >
               <SaveDiskIcon size={14} />
-              <span>Zapisz</span>
             </button>
           </div>
+
+          {/* V2: Direct ViyarPro (.project XML / CSV / DXF) Quick Trigger */}
+          {onOpenViyarExportModal && (
+            <button
+              type="button"
+              className="btn btn-amber-outline"
+              style={compactBtnStyle}
+              onClick={onOpenViyarExportModal}
+              title="Eksportuj zamówienie bezpośrednio do ViyarPro (.project XML, tabele CSV, kontury CNC .dxf)"
+            >
+              <ViyarExportIcon size={13} />
+              <span>ViyarPro</span>
+            </button>
+          )}
 
           {/* Primary Amber CTA: Excel Import / Export */}
           <button
             type="button"
             className="btn btn-primary"
-            style={{ padding: '0 10px' }}
+            style={{ height: 27, padding: '0 9px', fontSize: '11.5px' }}
             onClick={onOpenExcelModal}
-            title="Otwórz dwukierunkowy moduł importu i eksportu arkuszy Excel (.xlsx / .csv)"
+            title="Otwórz dwukierunkowy moduł importu i eksportu arkuszy Excel (.xlsx / .csv) oraz ViyarPro"
           >
-            <SpreadsheetIcon size={15} />
-            <span>Import / Eksport Excel</span>
+            <SpreadsheetIcon size={14} />
+            <span>Excel / CSV</span>
             <kbd
               style={{
                 backgroundColor: 'rgba(9, 10, 13, 0.24)',

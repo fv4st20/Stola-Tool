@@ -10,7 +10,7 @@ export type PartCategory =
   | 'SLIDING_FILL'   // Wypełnienia skrzydeł przesuwnych (płyta / lustro / szkło Lacobel)
   | 'GLASS_MIRROR';  // Czyste tafle lustra / szkła w drzwiach przesuwnych
 
-export type DecorId =
+export type BuiltinDecorId =
   | 'WHITE_ALPINE'
   | 'CASHMERE_MAT'
   | 'ANTHRACITE_MAT'
@@ -20,7 +20,36 @@ export type DecorId =
   | 'WALNUT_WARM'
   | 'MIRROR_SILVER'
   | 'LACOBEL_WHITE'
-  | 'HDF_RAW';
+  | 'HDF_RAW'
+  | 'VIYAR_EGGER_W1000_ST9'
+  | 'VIYAR_EGGER_U702_ST9'
+  | 'VIYAR_EGGER_H1180_ST37'
+  | 'VIYAR_EGGER_H3303_ST10'
+  | 'VIYAR_KRONO_5527_SN'
+  | 'VIYAR_KRONO_K003_PW'
+  | 'VIYAR_AGT_SUPRAMAT_CASHMERE'
+  | 'VIYAR_AGT_SUPRAMAT_WHITE'
+  | 'VIYAR_BELVISO_MDF_MAT_WHITE'
+  | 'VIYAR_BELVISO_JPULL_CASHMERE'
+  | 'VIYAR_BELVISO_FRAME_ANTHRACITE'
+  | 'VIYAR_FENIX_NTM_BLACK';
+
+export type DecorId = BuiltinDecorId | (string & {});
+
+export type ViyarMaterialCategory =
+  | 'LAMINATED_BOARD'
+  | 'MDF_PAINTED_FRONT'
+  | 'MDF_MILLED_FRONT'
+  | 'ACRYLIC_AGT_FRONT'
+  | 'COMPACT_FENIX'
+  | 'HDF_BOARD'
+  | 'GLASS_MIRROR';
+
+export type FrontMillingProfile =
+  | 'FLAT'
+  | 'BELVISO_JPULL'
+  | 'BELVISO_SHAKER_FRAME'
+  | 'BELVISO_MICRO_FRAME';
 
 export interface MaterialDecorSpec {
   id: DecorId;
@@ -29,6 +58,84 @@ export interface MaterialDecorSpec {
   hasWoodGrain: boolean;
   isReflective?: boolean;
   isGlass?: boolean;
+  brand?: string;                     // np. "Egger (Viyar.pl)", "BelViso / ViyarFronts", "AGT", "Kronospan"
+  viyarArticleCode?: string;          // Kod towaru na viyar.pl, np. "84219" lub "W1000 ST9"
+  viyarEdgeArticleCode?: string;      // Kod pasującego obrzeża w Viyar, np. "91204 (Rehau ABS 22x0.8)"
+  viyarCategory?: ViyarMaterialCategory;
+  defaultThicknessMm?: BoardThicknessMm;
+  sheetLengthMm?: number;             // np. 2800 (standard), 2750 (AGT/MDF), 3050 (Fenix)
+  sheetWidthMm?: number;              // np. 2070 (standard), 1830, 1220, 1300
+  recommendedEdgeMm?: EdgeThicknessMm;// np. 0 dla BelViso MDF lakierowanego, 1 dla AGT PUR, 2 dla laminatu
+  frontMillingProfile?: FrontMillingProfile;
+  viyarUrl?: string;
+  isCustom?: boolean;
+}
+
+export interface FloorPlanCalibrationLine {
+  p1Norm: [number, number];           // [0..1, 0..1] względem pełnego obrazu
+  p2Norm: [number, number];
+  realLengthMm: number;
+}
+
+export interface AtticBlueprintLines {
+  enabled: boolean;
+  slopeSide: 'LEFT' | 'RIGHT' | 'BOTH';
+  line1HeightMm: number;              // domyślnie 1400 (LINIA H=140cm)
+  line1DistanceFromWallMm: number;    // odległość linii H=140cm od ściany w mm
+  line2HeightMm: number;              // domyślnie 2200 (LINIA H=220cm)
+  line2DistanceFromWallMm: number;    // odległość linii H=220cm od ściany w mm
+}
+
+export interface FloorPlanConfig {
+  imageDataUrl: string;               // DataURL lub '/presets/projekt-domu-parter-poddasze.jpg'
+  fileName: string;
+  imageNaturalWidthPx: number;
+  imageNaturalHeightPx: number;
+  floorLevel: 'GROUND' | 'ATTIC';
+  cropNorm: [number, number, number, number]; // [x, y, w, h] w [0..1] wybranego pomieszczenia
+  calibration?: FloorPlanCalibrationLine;
+  mmPerPixel: number;
+  offsetXMm: number;
+  offsetZMm: number;
+  opacity: number;                    // 0.1..1.0
+  visibleIn3D: boolean;
+  atticLines?: AtticBlueprintLines;
+}
+
+export type RoomFixtureKind =
+  | 'FRIDGE_FREESTANDING'
+  | 'WASHING_MACHINE'
+  | 'TUMBLE_DRYER'
+  | 'TV_SCREEN'
+  | 'DISHWASHER_STANDALONE'
+  | 'RANGE_COOKER_HOOD'
+  | 'WINDOW_SILL'
+  | 'ROOM_DOOR'
+  | 'PLUMBING_STACK'
+  | 'RADIATOR';
+
+export interface RoomFixture {
+  id: string;
+  code: string;
+  name: string;
+  kind: RoomFixtureKind;
+  xMm: number;
+  yMm: number;
+  zMm: number;
+  rotationDeg: 0 | 90 | -90 | 180;
+  widthMm: number;
+  heightMm: number;
+  depthMm: number;
+  clearanceMm: number;                // wymagany luz (np. 15 mm dla pralki)
+  doorSwingMm?: number;               // zasięg otwierania drzwi (np. 600 mm pralka/lodówka, 800 mm drzwi)
+}
+
+export interface PartGrooveSpec {
+  face: 'BACK' | 'FRONT';
+  axis: 'LENGTH' | 'WIDTH';
+  offsetFromEdgeMm: number;           // np. 16 mm od tylnej krawędzi boku/wieńca
+  widthMm: number;                    // np. 4 mm pod HDF 3 mm
+  depthMm: number;                    // np. 8 mm
 }
 
 export interface GapRules {
@@ -228,6 +335,11 @@ export interface CutlistPart {
   edgeTapeLinearMeters: number;      // metry bieżące obrzeża z naddatkiem
   bevel?: BevelCutSpec;              // wypełnione dla elementów skośnych na poddaszu
   hingeDrilling?: HingeDrillingSpec; // wypełnione dla frontów uchylnych/klap
+  groove?: PartGrooveSpec;           // nut pod plecy HDF w bokach i wieńcach
+  viyarArticleCode?: string;         // kod artykułu płyty/frontu w Viyar.pl
+  viyarEdgeCode?: string;            // kod artykułu obrzeża w Viyar.pl
+  frontMillingProfile?: FrontMillingProfile;
+  sheetSizeLabel?: string;           // np. "2800×2070" lub "2750×1830"
   notes: string;
 }
 
@@ -245,7 +357,17 @@ export interface EngineeringWarning {
   severity: 'ERROR' | 'WARNING' | 'INFO';
   moduleId?: string;
   moduleCode?: string;
-  code: 'SLOPE_DOOR_COLLISION' | 'HINGE_ON_SLOPE' | 'DRAWER_HINGE_CONFLICT' | 'BOARD_SIZE_EXCEEDED' | 'DIMENSION_INVALID';
+  fixtureId?: string;
+  fixtureCode?: string;
+  code:
+    | 'SLOPE_DOOR_COLLISION'
+    | 'HINGE_ON_SLOPE'
+    | 'DRAWER_HINGE_CONFLICT'
+    | 'BOARD_SIZE_EXCEEDED'
+    | 'DIMENSION_INVALID'
+    | 'FIXTURE_COLLISION'
+    | 'WASHER_CLEARANCE_LOW'
+    | 'WINDOW_BLOCKED';
   title: string;
   message: string;
   recommendation: string;
@@ -259,8 +381,11 @@ export interface MaterialGroupSummary {
   thicknessMm: BoardThicknessMm;
   totalPartsCount: number;
   netAreaM2: number;
-  estimatedSheets2800x2070: number;  // Math.ceil((netAreaM2 * 1.18) / (2.8 * 2.07)) dla płyt meblowych
+  estimatedSheets2800x2070: number;  // Math.ceil((netAreaM2 * 1.18) / (sheetLength * sheetWidth)) dla płyt meblowych
   edgeMetersByThickness: Record<string, number>;
+  viyarArticleCode?: string;
+  sheetLengthMm?: number;
+  sheetWidthMm?: number;
 }
 
 export interface ProjectCalculationResult {
@@ -292,4 +417,7 @@ export interface StolarzProject {
   globalGaps: GapRules;
   globalJoinery: CorpusJoineryRules;
   modules: CabinetModule[];
+  fixtures?: RoomFixture[];
+  floorPlan?: FloorPlanConfig | null;
+  customDecors?: MaterialDecorSpec[];
 }

@@ -236,6 +236,8 @@ export function evalRoomCeilingWorldY(
 export interface RoomBuildResult {
   group: THREE.Group;
   countertopGroup: THREE.Group;
+  roofVisualGroup: THREE.Group;
+  countertopHoldersByModuleId: Map<string, THREE.Group>;
   dispose: () => void;
 }
 
@@ -254,6 +256,12 @@ export function buildAtticSlopeRoom3D(
   const countertopGroup = new THREE.Group();
   countertopGroup.name = 'KitchenCountertops3D';
   group.add(countertopGroup);
+
+  const roofVisualGroup = new THREE.Group();
+  roofVisualGroup.name = 'AtticRoofVisuals3D';
+  group.add(roofVisualGroup);
+
+  const countertopHoldersByModuleId = new Map<string, THREE.Group>();
 
   const disposableGeometries: THREE.BufferGeometry[] = [];
   const disposableMaterials: THREE.Material[] = [];
@@ -274,6 +282,14 @@ export function buildAtticSlopeRoom3D(
     maxModX = Math.max(maxModX, c1.x, c2.x);
     maxModY = Math.max(maxModY, c1.y + 40, c2.y + 40);
     maxModZ = Math.max(maxModZ, c1.z + 400, c2.z + 400);
+  }
+  for (const fx of project.fixtures ?? []) {
+    const spanX = Math.abs(fx.rotationDeg) === 90 ? fx.depthMm : fx.widthMm;
+    const spanZ = Math.abs(fx.rotationDeg) === 90 ? fx.widthMm : fx.depthMm;
+    minModX = Math.min(minModX, fx.xMm);
+    maxModX = Math.max(maxModX, fx.xMm + spanX);
+    maxModY = Math.max(maxModY, (fx.yMm || 0) + fx.heightMm + 40);
+    maxModZ = Math.max(maxModZ, fx.zMm + spanZ + 200);
   }
 
   const roomMinX = minModX;
@@ -506,7 +522,7 @@ export function buildAtticSlopeRoom3D(
 
     const roofMesh = new THREE.Mesh(roofGeo, materials.roofPlaneMaterial);
     roofMesh.renderOrder = 3;
-    group.add(roofMesh);
+    roofVisualGroup.add(roofMesh);
 
     // Architectural rafter & section lines in amber/slate so roof pitch is unmistakable
     const rafterPositions: number[] = [];
@@ -559,7 +575,7 @@ export function buildAtticSlopeRoom3D(
       opacity: 0.55,
     });
     disposableMaterials.push(rafterMat);
-    group.add(new THREE.LineSegments(rafterGeo, rafterMat));
+    roofVisualGroup.add(new THREE.LineSegments(rafterGeo, rafterMat));
   }
 
   // 4. Kitchen Countertop across BASE_* units (with sink & induction cooktop details)
@@ -698,11 +714,14 @@ export function buildAtticSlopeRoom3D(
     }
 
     countertopGroup.add(modCtHolder);
+    countertopHoldersByModuleId.set(mod.id, modCtHolder);
   }
 
   return {
     group,
     countertopGroup,
+    roofVisualGroup,
+    countertopHoldersByModuleId,
     dispose: () => {
       for (const g of disposableGeometries) g.dispose();
       for (const m of disposableMaterials) m.dispose();
