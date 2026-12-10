@@ -50,6 +50,7 @@ export const App: React.FC = () => {
     loadPreset,
     replaceProject,
     updateProjectMeta,
+    updateCountertopConfig,
     updateGlobalGaps,
     updateGlobalJoinery,
     addModule,
@@ -453,6 +454,7 @@ export const App: React.FC = () => {
             onUpdateFixture={updateFixture}
             onUpdateGlobalGaps={updateGlobalGaps}
             onUpdateGlobalJoinery={updateGlobalJoinery}
+            onUpdateCountertopConfig={updateCountertopConfig}
             onOpenViyarCatalogModal={openViyarCatalogModal}
           />
         </aside>

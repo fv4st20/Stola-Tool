@@ -1,4 +1,4 @@
-export type BoardThicknessMm = 3 | 4 | 10 | 16 | 18 | 19 | 22 | 28 | 36;
+export type BoardThicknessMm = 3 | 4 | 10 | 12 | 16 | 18 | 19 | 22 | 28 | 36;
 export type EdgeThicknessMm = 0 | 0.8 | 1 | 2;
 export type GrainMode = 'LENGTH' | 'WIDTH' | 'NONE';
 export type DimensionDisplayMode = 'BOTH' | 'FINISHED' | 'CUT';
@@ -8,7 +8,8 @@ export type PartCategory =
   | 'CORPUS'         // Boki, wieńce, trawersy, półki, przegrody, listwy dystansowe, elementy szuflad z płyty
   | 'HDF'            // Plecy HDF / dna szuflad HDF
   | 'SLIDING_FILL'   // Wypełnienia skrzydeł przesuwnych (płyta / lustro / szkło Lacobel)
-  | 'GLASS_MIRROR';  // Czyste tafle lustra / szkła w drzwiach przesuwnych
+  | 'GLASS_MIRROR'   // Czyste tafle lustra / szkła w drzwiach przesuwnych i witrynach
+  | 'COUNTERTOP';    // Blaty kuchenne i półwyspowe HPL (38 mm / kompakt 12 mm) z obróbką CNC
 
 export type BuiltinDecorId =
   | 'WHITE_ALPINE'
@@ -32,7 +33,18 @@ export type BuiltinDecorId =
   | 'VIYAR_BELVISO_MDF_MAT_WHITE'
   | 'VIYAR_BELVISO_JPULL_CASHMERE'
   | 'VIYAR_BELVISO_FRAME_ANTHRACITE'
-  | 'VIYAR_FENIX_NTM_BLACK';
+  | 'VIYAR_FENIX_NTM_BLACK'
+  | 'VIYAR_BELVISO_PVC_SERICA_CASHMERE'
+  | 'VIYAR_BELVISO_PVC_SERICA_SAGE'
+  | 'VIYAR_BELVISO_PVC_OAK_CRAFT'
+  | 'VIYAR_BELVISO_PVC_FLUTED_OAK'
+  | 'VIYAR_BELVISO_PVC_FLUTED_CASHMERE'
+  | 'VIYAR_BELVISO_VENEER_OAK_NAT'
+  | 'VIYAR_BELVISO_VENEER_WALNUT_AMER'
+  | 'VIYAR_BELVISO_VENEER_ALPI_SMOKED'
+  | 'VIYAR_CLEAF_SHERWOOD_OAK'
+  | 'VIYAR_CLEAF_PENELOPE_LINEN'
+  | 'VIYAR_BELVISO_GLASS_GRAPHITE';
 
 export type DecorId = BuiltinDecorId | (string & {});
 
@@ -43,13 +55,20 @@ export type ViyarMaterialCategory =
   | 'ACRYLIC_AGT_FRONT'
   | 'COMPACT_FENIX'
   | 'HDF_BOARD'
-  | 'GLASS_MIRROR';
+  | 'GLASS_MIRROR'
+  | 'PVC_FOIL_BELVISO'
+  | 'NATURAL_VENEER_BELVISO'
+  | 'BELVISO_ALU_GLASS'
+  | 'HPL_COUNTERTOP';
 
 export type FrontMillingProfile =
   | 'FLAT'
   | 'BELVISO_JPULL'
   | 'BELVISO_SHAKER_FRAME'
-  | 'BELVISO_MICRO_FRAME';
+  | 'BELVISO_MICRO_FRAME'
+  | 'BELVISO_FLUTED_LAMELLA'
+  | 'BELVISO_VENETO_VENEER'
+  | 'BELVISO_ALU_GLASS_FRAME';
 
 export interface MaterialDecorSpec {
   id: DecorId;
@@ -65,7 +84,7 @@ export interface MaterialDecorSpec {
   defaultThicknessMm?: BoardThicknessMm;
   sheetLengthMm?: number;             // np. 2800 (standard), 2750 (AGT/MDF), 3050 (Fenix)
   sheetWidthMm?: number;              // np. 2070 (standard), 1830, 1220, 1300
-  recommendedEdgeMm?: EdgeThicknessMm;// np. 0 dla BelViso MDF lakierowanego, 1 dla AGT PUR, 2 dla laminatu
+  recommendedEdgeMm?: EdgeThicknessMm;// np. 0 dla BelViso MDF lakierowanego / folii PVC, 1 dla forniru / AGT PUR, 2 dla laminatu
   frontMillingProfile?: FrontMillingProfile;
   viyarUrl?: string;
   isCustom?: boolean;
@@ -81,13 +100,14 @@ export interface AtticBlueprintLines {
   enabled: boolean;
   slopeSide: 'LEFT' | 'RIGHT' | 'BOTH';
   line1HeightMm: number;              // domyślnie 1400 (LINIA H=140cm)
-  line1DistanceFromWallMm: number;    // odległość linii H=140cm od ściany w mm
+  line1DistanceFromWallMm: number;    // odległość linii H=140cm od ściany w mm (np. 400 mm dla kolankowej 100 cm)
   line2HeightMm: number;              // domyślnie 2200 (LINIA H=220cm)
-  line2DistanceFromWallMm: number;    // odległość linii H=220cm od ściany w mm
+  line2DistanceFromWallMm: number;    // odległość linii H=220cm od ściany w mm (np. 1200 mm dla kolankowej 100 cm)
+  kneeWallOverrideMm?: number;        // pozwala jawnie zablokować ściankę kolankową np. 1000 mm (100 cm)
 }
 
 export interface FloorPlanConfig {
-  imageDataUrl: string;               // DataURL lub '/presets/projekt-domu-parter-poddasze.jpg'
+  imageDataUrl: string;               // DataURL lub './presets/projekt-domu-parter-poddasze.jpg'
   fileName: string;
   imageNaturalWidthPx: number;
   imageNaturalHeightPx: number;
@@ -138,6 +158,74 @@ export interface PartGrooveSpec {
   depthMm: number;                    // np. 8 mm
 }
 
+export type CountertopMaterialId =
+  | 'EGGER_HPL_38_OAK_HALIFAX'
+  | 'EGGER_HPL_38_CASHMERE'
+  | 'EGGER_HPL_38_BLACK_STONE'
+  | 'KRONO_HPL_38_OAK_ARTISAN'
+  | 'COMPACT_HPL_12_FENIX_BLACK'
+  | 'COMPACT_HPL_12_MARBLE_WHITE';
+
+export type CooktopKind =
+  | 'NONE'
+  | 'INDUCTION_60'
+  | 'INDUCTION_80'
+  | 'INDUCTION_90_EXTRACTOR'
+  | 'GAS_60_GLASS';
+
+export type CooktopMountMode = 'SURFACE_OVERLAY' | 'FLUSH_RECESSED';
+
+export interface CountertopMaterialSpec {
+  id: CountertopMaterialId;
+  name: string;
+  brand: string;
+  viyarArticleCode: string;
+  thicknessMm: 12 | 38;
+  slabLengthMm: number;
+  slabDepthMm: number;
+  hexColor: string;
+  hasWoodGrain: boolean;
+  isCompactHpl: boolean;
+}
+
+export interface CountertopCncCutout {
+  id: string;
+  kind: 'COOKTOP' | 'SINK' | 'EUROJOINT';
+  label: string;
+  moduleCode: string;
+  centerXMm: number;
+  centerZMm: number;
+  cutoutWidthMm: number;
+  cutoutDepthMm: number;
+  flushStepMm?: number;
+  jointRole?: 'FEMALE_POCKET' | 'MALE_TONGUE' | 'MITER_45_LEFT' | 'MITER_45_RIGHT' | 'INLINE_SPLICE';
+  connectorBoltDepthMm?: number;
+}
+
+export interface KitchenCountertopConfig {
+  enabled: boolean;
+  materialId: CountertopMaterialId;
+  frontOverhangMm: number;
+  islandBarOverhangMm: number;
+  cornerJointMode: 'EUROJOINT_CNC' | 'MITER_45_CNC' | 'STRAIGHT_PROFILE';
+  eurojointInsetMm?: number;
+  jointDirection?: 'MAIN_THROUGH' | 'SIDE_THROUGH';
+}
+
+export type DrawerRunnerBrand =
+  | 'BLUM_MERIVOBOX'
+  | 'BLUM_TANDEMBOX_ANTARO'
+  | 'BLUM_MOVENTO_WOOD'
+  | 'HETTICH_AVANTECH_YOU'
+  | 'HETTICH_QUADRO_V6'
+  | 'MULLER_BOX_PROFI';
+
+export type SlidingTrackBrand =
+  | 'STARKE_SLIM'
+  | 'STARKE_CLASSIC'
+  | 'SEVROLL_CONCORDIA'
+  | 'HETTICH_TOPLINE_L';
+
 export interface GapRules {
   marginLeftMm: number;     // domyślnie 2
   marginRightMm: number;    // domyślnie 2
@@ -158,25 +246,38 @@ export interface CorpusJoineryRules {
   hdfThicknessMm: 3 | 4;                            // domyślnie 3
   drawerBoxThicknessMm: 16 | 18;                    // domyślnie 16
   corpusEdgeMm: EdgeThicknessMm;                    // domyślnie 0.8 lub 1
-  frontEdgeMm: EdgeThicknessMm;                     // domyślnie 2 (lub 0 dla lakieru MDF)
+  frontEdgeMm: EdgeThicknessMm;                     // domyślnie 2 (lub 0 dla lakieru MDF / folii PVC)
 }
 
 export type ZoneType = 'KITCHEN' | 'WARDROBE';
 
 export type KitchenModuleKind =
-  | 'BASE_DOORS'        // Szafka dolna 1 lub 2 drzwi
-  | 'BASE_DRAWERS'      // Szafka dolna z szufladami (1-4 szt., równe lub własne wysokości)
-  | 'BASE_SINK'         // Szafka pod zlew (bez półek, z trawersem pionowym)
-  | 'BASE_DISHWASHER'   // Zmywarka w zabudowie (tylko front meblowy + cokół, bez korpusu!)
-  | 'BASE_OVEN'         // Szafka pod piekarnik do zabudowy + szuflada dolna
-  | 'BASE_CORNER_BLIND' // Szafka narożna prosta (ślepa) z blendą narożną i 1 frontem
-  | 'BASE_CORNER_L'     // Szafka narożna L z frontami łamanymi 2-częściowymi
-  | 'WALL_DOORS'        // Szafka górna wisząca 1 lub 2 drzwi
-  | 'WALL_FLAP_SINGLE'  // Szafka górna z klapą pojedynczą (Aventos HK/HK-S)
-  | 'WALL_FLAP_BIFOLD'  // Szafka górna z klapą podwójnie łamaną (Aventos HF)
-  | 'TALL_FRIDGE'       // Słupek wysoki pod lodówkę w zabudowie (2 fronty)
-  | 'TALL_OVEN_MICRO'   // Słupek wysoki z piekarnikiem, mikrofalą, szufladami na dole i szafką u góry
-  | 'TALL_PANTRY';      // Słupek spiżarniany / cargo
+  | 'BASE_DOORS'             // Szafka dolna 1 lub 2 drzwi
+  | 'BASE_DRAWERS'           // Szafka dolna z szufladami (1-4 szt., równe lub własne wysokości)
+  | 'BASE_SINK'              // Szafka pod zlew (bez półek, z trawersem pionowym)
+  | 'BASE_DISHWASHER'        // Zmywarka w zabudowie (tylko front meblowy + cokół, bez korpusu!)
+  | 'BASE_OVEN'              // Szafka pod piekarnik do zabudowy + szuflada dolna
+  | 'BASE_CORNER_BLIND'      // Szafka narożna prosta (ślepa) z blendą narożną i 1 frontem
+  | 'BASE_CORNER_L'          // Szafka narożna L z frontami łamanymi 2-częściowymi
+  | 'BASE_CARGO'             // Szafka dolna Cargo wysuwne (150-300 mm)
+  | 'BASE_INDUCTION_DRAWERS' // Szafka dolna pod płytę indukcyjną/gazową z przegrodą termiczną i szufladami
+  | 'BASE_CORNER_MAGIC'      // Szafka narożna z systemem Magic Corner / LeMans
+  | 'BASE_WASTE_SORTER'      // Szafka dolna z wysuwanym sortownikiem śmieci
+  | 'BASE_OPEN_WINE'         // Regał dolny otwarty / butelczarka na wino
+  | 'BASE_ISLAND'            // Moduł wyspowy / półwyspowy z plecami meblowymi 18/19 mm
+  | 'WALL_DOORS'             // Szafka górna wisząca 1 lub 2 drzwi
+  | 'WALL_FLAP_SINGLE'       // Szafka górna z klapą pojedynczą (Aventos HK/HK-S)
+  | 'WALL_FLAP_BIFOLD'       // Szafka górna z klapą podwójnie łamaną (Aventos HF)
+  | 'WALL_CARGO'             // Szafka górna Cargo (150-300 mm)
+  | 'WALL_HOOD_INSERT'       // Szafka górna pod okap do zabudowy (wkład / teleskop) z wycięciem Ø150
+  | 'WALL_DISH_DRYER'        // Szafka górna z ociekarką do naczyń (otwarte dno z listwami)
+  | 'WALL_CORNER_L'          // Szafka górna narożna L
+  | 'WALL_CORNER_DIAG45'     // Szafka górna narożna ukośna 45°
+  | 'WALL_VITRINE_GLASS'     // Witryna górna przeszklona w ramce aluminiowej BelViso Glass
+  | 'WALL_MEZZANINE'         // Antresola kuchenna głęboka pod sufit
+  | 'TALL_FRIDGE'            // Słupek wysoki pod lodówkę w zabudowie (2 fronty)
+  | 'TALL_OVEN_MICRO'        // Słupek wysoki z piekarnikiem, mikrofalą, szufladami na dole i szafką u góry
+  | 'TALL_PANTRY';           // Słupek spiżarniany / cargo
 
 export type WardrobeModuleKind =
   | 'WARDROBE_HINGED'         // Szafa wnękowa z drzwiami uchylnymi (+ opcjonalny rząd pawlaczy u góry)
@@ -193,32 +294,34 @@ export type HandleSystem =
   | 'DROP_FRONT_WALL';  // Opuszczany front w szafce górnej (np. +18mm w dół poniżej wieńca)
 
 export type DrawerConstructionKind =
-  | 'SYSTEM_16MM'       // Stalowe boki (np. Blum Tandembox/Merivobox/Axis Pro): dno 16mm + tył 16mm
-  | 'WOODEN_BOX';       // Pełna skrzynka szuflady z płyty (2 boki + przód wewn. + tył + dno)
+  | 'SYSTEM_16MM'       // Stalowe boki (np. Blum Tandembox/Merivobox/Hettich AvanTech/Muller Box): dno 16mm + tył 16mm
+  | 'WOODEN_BOX';       // Pełna skrzynka szuflady z płyty (np. Blum Movento / Hettich Quadro)
 
 export interface DrawerLayoutSpec {
   count: number;                     // 1..5
   customHeightsRatioOrMm?: number[]; // jeśli podane (w mm lub udziałach), zastępuje równy podział
   construction: DrawerConstructionKind;
-  nominalRunnerLengthMm: number;     // np. 500, 450, 400, 350
-  systemBottomDeductionMm: number;   // domyślnie 75 (Tandembox)
-  systemBackDeductionMm: number;     // domyślnie 87 (Tandembox)
+  nominalRunnerLengthMm: number;     // np. 500, 450, 400, 350, 300, 270
+  systemBottomDeductionMm: number;   // domyślnie 75 (Merivobox/Tandembox/Muller) lub 51 (AvanTech)
+  systemBackDeductionMm: number;     // domyślnie 87 (Merivobox/Tandembox/Muller) lub 63 (AvanTech)
   continuousGrain: boolean;          // ciągłość słoja na kolumnie szuflad
+  runnerBrand?: DrawerRunnerBrand;   // marka systemu prowadnic Viyar.pl
+  autoFitRunnerLength?: boolean;     // domyślnie true (automatyczny dobór NL do głębokości korpusu)
 }
 
 export type SideSlopeMode = 'NONE' | 'LEFT' | 'RIGHT' | 'BOTH';
 
 export interface AtticSlopeSpec {
   sideSlopeMode: SideSlopeMode;
-  leftKneeHeightMm: number;          // wysokość ścianki kolankowej lewej (np. 950 mm)
-  leftSlopeRunMm: number;            // szerokość pozioma skosu lewego (np. 1100 mm)
-  rightKneeHeightMm: number;         // wysokość ścianki kolankowej prawej (np. 950 mm)
+  leftKneeHeightMm: number;          // wysokość ścianki kolankowej lewej (domyślnie 1000 mm = 100 cm)
+  leftSlopeRunMm: number;            // szerokość pozioma skosu lewego
+  rightKneeHeightMm: number;         // wysokość ścianki kolankowej prawej (domyślnie 1000 mm = 100 cm)
   rightSlopeRunMm: number;           // szerokość pozioma skosu prawego
   corpusUnderSlopeMode: 'SLOPED_TOP' | 'STEPPED_MODULES';
   kneeZoneLowDrawersCount: number;   // 0 lub 1..4 zewnętrznych szuflad w niskiej strefie pod skosem
-  kneeZoneHeightMm: number;          // wysokość strefy dolnych szuflad pod skosem (np. 850 mm)
+  kneeZoneHeightMm: number;          // wysokość strefy dolnych szuflad pod skosem (np. 880 mm)
   hasBackSlope: boolean;             // skos dachu schodzący na plecy szafy
-  backKneeHeightMm: number;          // wysokość pionowych pleców z tyłu (np. 1100 mm)
+  backKneeHeightMm: number;          // wysokość pionowych pleców z tyłu (domyślnie 1000 mm = 100 cm)
   topDepthMm: number;                // zredukowana głębokość u samej góry szafy (np. 250 mm)
 }
 
@@ -236,6 +339,9 @@ export interface SlidingSystemSpec {
   stileWidthDeductionMm: number;     // odjęcie profili pionowych od szerokości płyty wypełnienia (domyślnie 36 mm)
   muntinGapMm: number;               // odjęcie na szpros poziomy (domyślnie 8 mm)
   fields: SlidingDoorFieldSpec[];    // podział skrzydła szprosami poziomymi (1..4 pola)
+  systemBrand?: SlidingTrackBrand;   // domyślnie 'STARKE_SLIM'
+  trackZoneDepthMm?: number;         // domyślnie 95 mm (Starke/Sevroll) lub 18 mm (Hettich TopLine L)
+  softCloseDampers?: boolean;        // domyślnie true
 }
 
 export interface WardrobeSectionSpec {
@@ -280,6 +386,10 @@ export interface CabinetModule {
   ovenHeightMm?: number;             // np. 595 mm
   microwaveHeightMm?: number;        // np. 380 mm
   fridgeBottomFrontHeightMm?: number;// np. 716 mm dolny front zamrażarki
+  cooktop?: { kind: CooktopKind; mountMode: CooktopMountMode };
+  sinkCutout?: { widthMm: number; depthMm: number; mountMode: 'TOP_MOUNT' | 'UNDERMOUNT' };
+  hoodElevationMm?: number;
+  vitrineFrameColor?: 'BLACK_ANODIZED' | 'CHAMPAGNE' | 'ALUMINIUM';
   frontDecorId: DecorId;
   corpusDecorId: DecorId;
   grainMode: GrainMode;
@@ -336,17 +446,26 @@ export interface CutlistPart {
   bevel?: BevelCutSpec;              // wypełnione dla elementów skośnych na poddaszu
   hingeDrilling?: HingeDrillingSpec; // wypełnione dla frontów uchylnych/klap
   groove?: PartGrooveSpec;           // nut pod plecy HDF w bokach i wieńcach
-  viyarArticleCode?: string;         // kod artykułu płyty/frontu w Viyar.pl
+  countertopCutouts?: CountertopCncCutout[]; // wycięcia CNC pod płytę indukcyjną, zlew i eurozłącza
+  viyarArticleCode?: string;         // kod artykułu płyty/frontu/blatu w Viyar.pl
   viyarEdgeCode?: string;            // kod artykułu obrzeża w Viyar.pl
   frontMillingProfile?: FrontMillingProfile;
-  sheetSizeLabel?: string;           // np. "2800×2070" lub "2750×1830"
+  sheetSizeLabel?: string;           // np. "2800×2070" lub "4100×600"
   notes: string;
 }
 
 export interface HardwareItem {
   id: string;
   name: string;                      // np. "Zawias puszkowy Ø35 cichy domyk 110°", "Prowadnica szuflady L=500"
-  category: 'HINGE' | 'DRAWER_RUNNER' | 'FLAP_LIFT' | 'SLIDING_TRACK' | 'PROFILE_GOLA' | 'ACCESSORY';
+  category:
+    | 'HINGE'
+    | 'DRAWER_RUNNER'
+    | 'FLAP_LIFT'
+    | 'SLIDING_TRACK'
+    | 'PROFILE_GOLA'
+    | 'CARGO_BASKET'
+    | 'COUNTERTOP_JOINT'
+    | 'ACCESSORY';
   unit: 'szt.' | 'kpl.' | 'mb';
   quantity: number;
   notes: string;
@@ -367,7 +486,12 @@ export interface EngineeringWarning {
     | 'DIMENSION_INVALID'
     | 'FIXTURE_COLLISION'
     | 'WASHER_CLEARANCE_LOW'
-    | 'WINDOW_BLOCKED';
+    | 'WINDOW_BLOCKED'
+    | 'DRAWER_RUNNER_TOO_DEEP'
+    | 'SLIDING_DRAWER_DEAD_ZONE'
+    | 'SLIDING_DEPTH_TOO_SHALLOW'
+    | 'COUNTERTOP_CUTOUT_TOO_CLOSE'
+    | 'FLUSH_COOKTOP_NEEDS_COMPACT_HPL';
   title: string;
   message: string;
   recommendation: string;
@@ -413,7 +537,8 @@ export interface StolarzProject {
   roomWidthMm: number;               // szerokość ściany / wnęki (np. 3600 mm)
   roomHeightMm: number;              // wysokość pomieszczenia (np. 2600 mm)
   roomDepthMm: number;               // głębokość sceny (np. 2400 mm)
-  kitchenCountertopThicknessMm: number; // np. 38 mm
+  kitchenCountertopThicknessMm: number; // np. 38 mm lub 12 mm (kompakt HPL)
+  countertopConfig?: KitchenCountertopConfig;
   globalGaps: GapRules;
   globalJoinery: CorpusJoineryRules;
   modules: CabinetModule[];

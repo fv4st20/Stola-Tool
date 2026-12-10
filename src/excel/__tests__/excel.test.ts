@@ -412,9 +412,9 @@ describe('Excel Exporter & Importer Round-Trip Suite', () => {
 
     const sheetNames = wbCut.worksheets.map((ws) => ws.name);
     expect(sheetNames).toEqual([...ORDERED_WORKBOOK_SHEETS]);
-    expect(sheetNames).toHaveLength(7);
+    expect(sheetNames).toHaveLength(8);
 
-    // Weryfikacja zamrożonych nagłówków we wszystkich 7 arkuszach
+    // Weryfikacja zamrożonych nagłówków we wszystkich 8 arkuszach
     for (const ws of wbCut.worksheets) {
       expect(ws.views[0]?.state).toBe('frozen');
     }
@@ -638,11 +638,13 @@ describe('Excel Exporter & Importer Round-Trip Suite', () => {
       supplierProfile: 'FULL_WORKBOOK',
       wasteFactorPercent: 18,
     });
-    expect(preview.sheets).toHaveLength(7);
+    expect(preview.sheets).toHaveLength(8);
     expect(preview.sheets[1].sheetName).toBe(WORKBOOK_SHEET_NAMES.FRONTS_VISIBLE);
     expect(preview.sheets[1].rowCount).toBe(2); // wyłącznie category === 'FRONT' (1:1 z arkuszem 2)
     expect(preview.sheets[4].sheetName).toBe(WORKBOOK_SHEET_NAMES.SLOPES_SLIDING);
     expect(preview.sheets[4].rowCount).toBe(3); // 1 skos + 1 lustro + 1 SLIDING_FILL
+    expect(preview.sheets[5].sheetName).toBe(WORKBOOK_SHEET_NAMES.COUNTERTOPS_CNC);
+    expect(preview.sheets[5].rowCount).toBe(0);
     expect(preview.estimatedBoardsTotal).toBe(2);
   });
 });

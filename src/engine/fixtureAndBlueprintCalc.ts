@@ -210,7 +210,15 @@ export function solveAtticSlopeFromBlueprintLines(
   }
 
   const tanAlpha = deltaH / deltaD;
-  const rawKneeHeight = lowPt.h - tanAlpha * lowPt.d;
+  const hasExplicitKneeOverride =
+    typeof lines.kneeWallOverrideMm === 'number' &&
+    Number.isFinite(lines.kneeWallOverrideMm) &&
+    lines.kneeWallOverrideMm >= 0 &&
+    lines.kneeWallOverrideMm < safeCeiling - 50;
+
+  const rawKneeHeight = hasExplicitKneeOverride
+    ? lines.kneeWallOverrideMm!
+    : lowPt.h - tanAlpha * lowPt.d;
   const kneeWallHeightMm = round1(
     Math.max(0, Math.min(safeCeiling - 100, rawKneeHeight))
   );
@@ -565,9 +573,14 @@ export function collectFixtureAndRoomCollisionWarnings(
         );
 
         for (const mBox of modBoxes) {
-          // Base cabinets <= sill height (+25mm tolerance) sit cleanly beneath the window sill
+          // Base cabinets <= sill height (+25mm tolerance) sit cleanly beneath the window sill;
+          // WALL_MEZZANINE or wall units mounted cleanly above the window lintel (`minY >= fixBox.maxY - 25`,
+          // or ceiling mezzanine bridge spanning above upper sash) do not block window light.
           const risesAboveWindowSill = mBox.maxY > fixBox.minY + 25;
-          const belowWindowTop = mBox.minY < fixBox.maxY - 20;
+          const belowWindowTop =
+            mod.kind === 'WALL_MEZZANINE'
+              ? mBox.minY < fixBox.maxY - 160
+              : mBox.minY < fixBox.maxY - 25;
 
           if (risesAboveWindowSill && belowWindowTop) {
             const ovX = getBoxOverlap1D(

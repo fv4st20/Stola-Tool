@@ -565,14 +565,15 @@ export function buildAllCabinets3D(
     }
 
     // =========================================================================
-    // SPECIAL CASE: BASE_CORNER_L -> L-shaped corner carcass + bi-fold 2-leaf door
+    // SPECIAL CASE: BASE_CORNER_L & WALL_CORNER_L -> L-shaped corner carcass + bi-fold 2-leaf door
     // =========================================================================
-    if (mod.kind === 'BASE_CORNER_L') {
-      const secW = Math.max(D + 140, mod.secondaryWidthMm ?? W);
+    if (mod.kind === 'BASE_CORNER_L' || mod.kind === 'WALL_CORNER_L') {
+      const isWallCornerL = mod.kind === 'WALL_CORNER_L';
+      const secW = Math.max(D + 120, mod.secondaryWidthMm ?? W);
       const returnOnRight = mod.xMm > 120;
 
-      // Plinth along inner L-notch
-      if (plinthH > 0) {
+      // Plinth along inner L-notch (base corner only)
+      if (!isWallCornerL && plinthH > 0) {
         const plG = new THREE.Group();
         rootGroup.add(plG);
         if (returnOnRight) {
@@ -616,7 +617,7 @@ export function buildAllCabinets3D(
         registerExplodable(plG, new THREE.Vector3(0, -85, 70), 'PLINTH', `${mod.code}-COKOL`);
       }
 
-      // L-shaped bottom & shelf
+      // L-shaped horizontal plate helper (bottom, shelves, wall top)
       const makeLHorizontalPlate = (
         yCenter: number,
         thick: number,
@@ -663,21 +664,16 @@ export function buildAllCabinets3D(
       };
 
       makeLHorizontalPlate(plinthH + tCorp / 2, tCorp, 'BOTTOM', -65, `${mod.code}-WD`);
-      if (mod.shelfCount > 0) {
-        makeLHorizontalPlate(
-          plinthH + carcassH * 0.5,
-          tCorp,
-          'SHELF',
-          20,
-          `${mod.code}-POL1`
-        );
+      const lShelfCount = Math.max(0, Math.min(4, mod.shelfCount || (isWallCornerL ? 2 : 1)));
+      for (let si = 1; si <= lShelfCount; si++) {
+        const sy = plinthH + (carcassH * si) / (lShelfCount + 1);
+        makeLHorizontalPlate(sy, tCorp, 'SHELF', 20 + si * 12, `${mod.code}-POL${si}`);
       }
 
       // Outer & end side walls of L-cabinet
       const sideLG = new THREE.Group();
       rootGroup.add(sideLG);
       if (returnOnRight) {
-        // Left end panel (at x = tCorp/2, depth D)
         addBoxMesh(
           sideLG,
           tCorp,
@@ -690,7 +686,6 @@ export function buildAllCabinets3D(
         );
         registerExplodable(sideLG, new THREE.Vector3(-120, 0, 0), 'SIDE_L', `${mod.code}-BOK-L`);
 
-        // Right back wall panel along X=W-tCorp/2, Z=0..secW
         const sideRG = new THREE.Group();
         rootGroup.add(sideRG);
         addBoxMesh(
@@ -703,7 +698,6 @@ export function buildAllCabinets3D(
           secW / 2,
           corpusMatVertical
         );
-        // Front return end panel at Z = secW - tCorp/2, X = W-D .. W
         addBoxMesh(
           sideRG,
           D,
@@ -716,7 +710,6 @@ export function buildAllCabinets3D(
         );
         registerExplodable(sideRG, new THREE.Vector3(120, 0, 60), 'SIDE_R', `${mod.code}-BOK-P`);
       } else {
-        // Left back wall panel along X=tCorp/2, Z=0..secW
         addBoxMesh(
           sideLG,
           tCorp,
@@ -769,26 +762,35 @@ export function buildAllCabinets3D(
       );
       registerExplodable(backG, new THREE.Vector3(0, 0, -120), 'BACK', `${mod.code}-HDF`);
 
-      // Top stretchers
-      const topG = new THREE.Group();
-      rootGroup.add(topG);
-      addBoxMesh(
-        topG,
-        W - 2 * tCorp,
-        tCorp,
-        100,
-        W / 2,
-        plinthH + carcassH - tCorp / 2,
-        60,
-        corpusMatHorizontal
-      );
-      registerExplodable(topG, new THREE.Vector3(0, 95, 0), 'TOP', `${mod.code}-TRW`);
+      // Top: full L-top for WALL_CORNER_L, stretcher for BASE_CORNER_L
+      if (isWallCornerL) {
+        makeLHorizontalPlate(plinthH + carcassH - tCorp / 2, tCorp, 'TOP', 95, `${mod.code}-WG`);
+      } else {
+        const topG = new THREE.Group();
+        rootGroup.add(topG);
+        addBoxMesh(
+          topG,
+          W - 2 * tCorp,
+          tCorp,
+          100,
+          W / 2,
+          plinthH + carcassH - tCorp / 2,
+          60,
+          corpusMatHorizontal
+        );
+        registerExplodable(topG, new THREE.Vector3(0, 95, 0), 'TOP', `${mod.code}-TRW`);
+      }
 
       // Bi-fold 2-leaf L-corner door
-      const golaDeduct = mod.handleSystem === 'GOLA_L_C' ? 26 : 0;
-      const doorH = carcassH - gaps.marginTopMm - gaps.marginBottomMm - golaDeduct;
-      const leaf1W = Math.max(120, W - D - gaps.marginLeftMm - 4);
-      const leaf2W = Math.max(120, secW - D - gaps.marginRightMm - 4);
+      const golaDeduct = !isWallCornerL && mod.handleSystem === 'GOLA_L_C' ? 26 : 0;
+      const dropMm =
+        isWallCornerL && mod.handleSystem === 'DROP_FRONT_WALL'
+          ? Math.max(0, mod.dropFrontWallMm ?? 18)
+          : 0;
+      const doorBotY = plinthH + gaps.marginBottomMm - dropMm;
+      const doorH = carcassH - gaps.marginTopMm - gaps.marginBottomMm - golaDeduct + dropMm;
+      const leaf1W = Math.max(100, W - D - gaps.marginLeftMm - 4);
+      const leaf2W = Math.max(100, secW - D - gaps.marginRightMm - 4);
       const animKey = `${mod.id}::corner-bifold`;
 
       const doorHolder = new THREE.Group();
@@ -796,16 +798,14 @@ export function buildAllCabinets3D(
       frontsNodes.push(doorHolder);
 
       if (returnOnRight) {
-        // Leaf 1 hinged at left end x = gaps.marginLeftMm, z = D
         const p1 = new THREE.Group();
-        p1.position.set(gaps.marginLeftMm, plinthH + gaps.marginBottomMm, D + 1);
+        p1.position.set(gaps.marginLeftMm, doorBotY, D + 1);
         doorHolder.add(p1);
         addBoxMesh(p1, leaf1W, doorH, tFront, leaf1W / 2, doorH / 2, tFront / 2, frontMat, {
           animKey,
           isFront: true,
         });
 
-        // Leaf 2 hinged at inner corner of Leaf 1, extending in +Z along x = W - D
         const p2 = new THREE.Group();
         p2.position.set(leaf1W, 0, tFront);
         p1.add(p2);
@@ -825,9 +825,8 @@ export function buildAllCabinets3D(
           },
         });
       } else {
-        // Return on left: Leaf 1 hinged at right end x = W - gaps.marginRightMm, z = D
         const p1 = new THREE.Group();
-        p1.position.set(W - gaps.marginRightMm, plinthH + gaps.marginBottomMm, D + 1);
+        p1.position.set(W - gaps.marginRightMm, doorBotY, D + 1);
         doorHolder.add(p1);
         addBoxMesh(p1, leaf1W, doorH, tFront, -leaf1W / 2, doorH / 2, tFront / 2, frontMat, {
           animKey,
@@ -860,6 +859,156 @@ export function buildAllCabinets3D(
         'FRONT',
         `${mod.code}-F1`
       );
+
+      moduleRecords.set(mod.id, {
+        module: mod,
+        rootGroup,
+        frontsNodes,
+        interiorHighlightNodes,
+        selectionEdgeLines,
+      });
+      continue;
+    }
+
+    // =========================================================================
+    // SPECIAL CASE: WALL_CORNER_DIAG45 -> 5-sided pentagonal corner + 45° door
+    // =========================================================================
+    if (mod.kind === 'WALL_CORNER_DIAG45') {
+      const secW = Math.max(D + 120, mod.secondaryWidthMm ?? W);
+      const returnOnRight = mod.xMm > 120;
+
+      const makeDiagHorizontalPlate = (
+        yCenter: number,
+        thick: number,
+        role: PartRoleTag,
+        expY: number,
+        lbl: string
+      ) => {
+        const g = new THREE.Group();
+        rootGroup.add(g);
+        const shape = new THREE.Shape();
+        if (!returnOnRight) {
+          // Left corner 5-gon: (0,0)->(W,0)->(W,D)->(D,secW)->(0,secW)
+          shape.moveTo(tCorp, 0);
+          shape.lineTo(W - tCorp, 0);
+          shape.lineTo(W - tCorp, -D);
+          shape.lineTo(D, -(secW - tCorp));
+          shape.lineTo(tCorp, -(secW - tCorp));
+        } else {
+          // Right corner 5-gon: (0,0)->(W,0)->(W,secW)->(W-D,secW)->(0,D)
+          shape.moveTo(tCorp, 0);
+          shape.lineTo(W - tCorp, 0);
+          shape.lineTo(W - tCorp, -(secW - tCorp));
+          shape.lineTo(W - D, -(secW - tCorp));
+          shape.lineTo(tCorp, -D);
+        }
+        shape.closePath();
+        const ext = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
+        ext.rotateX(-Math.PI / 2);
+        disposableGeometries.push(ext);
+        const m = new THREE.Mesh(ext, corpusMatHorizontal);
+        m.position.set(0, yCenter - thick / 2, 0);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData = { moduleId: mod.id };
+        g.add(m);
+
+        const eg = new THREE.EdgesGeometry(ext, 18);
+        disposableGeometries.push(eg);
+        const el = new THREE.LineSegments(eg, materials.edgeLineDefault);
+        el.position.copy(m.position);
+        g.add(el);
+        selectionEdgeLines.push(el);
+        registerExplodable(g, new THREE.Vector3(0, expY, 0), role, lbl);
+      };
+
+      makeDiagHorizontalPlate(plinthH + tCorp / 2, tCorp, 'BOTTOM', -65, `${mod.code}-WD`);
+      makeDiagHorizontalPlate(plinthH + carcassH - tCorp / 2, tCorp, 'TOP', 95, `${mod.code}-WG`);
+      const dShelfCount = Math.max(1, Math.min(4, mod.shelfCount || 2));
+      for (let si = 1; si <= dShelfCount; si++) {
+        const sy = plinthH + (carcassH * si) / (dShelfCount + 1);
+        makeDiagHorizontalPlate(sy, tCorp, 'SHELF', 18 + si * 12, `${mod.code}-POL${si}`);
+      }
+
+      // Outer back & side panels of 5-gon
+      const sideLG = new THREE.Group();
+      const sideRG = new THREE.Group();
+      rootGroup.add(sideLG, sideRG);
+      if (!returnOnRight) {
+        addBoxMesh(sideLG, tCorp, carcassH, secW, tCorp / 2, plinthH + carcassH / 2, secW / 2, corpusMatVertical);
+        addBoxMesh(sideLG, D, carcassH, tCorp, D / 2, plinthH + carcassH / 2, secW - tCorp / 2, corpusMatVertical);
+        addBoxMesh(sideRG, tCorp, carcassH, D, W - tCorp / 2, plinthH + carcassH / 2, D / 2, corpusMatVertical);
+      } else {
+        addBoxMesh(sideLG, tCorp, carcassH, D, tCorp / 2, plinthH + carcassH / 2, D / 2, corpusMatVertical);
+        addBoxMesh(sideRG, tCorp, carcassH, secW, W - tCorp / 2, plinthH + carcassH / 2, secW / 2, corpusMatVertical);
+        addBoxMesh(sideRG, D, carcassH, tCorp, W - D / 2, plinthH + carcassH / 2, secW - tCorp / 2, corpusMatVertical);
+      }
+      registerExplodable(sideLG, new THREE.Vector3(-110, 0, 0), 'SIDE_L', `${mod.code}-BOK-L`);
+      registerExplodable(sideRG, new THREE.Vector3(110, 0, 0), 'SIDE_R', `${mod.code}-BOK-P`);
+
+      // Back HDF along Z=0
+      const backG = new THREE.Group();
+      rootGroup.add(backG);
+      addBoxMesh(backG, W - 4, carcassH - 4, tHdf, W / 2, plinthH + carcassH / 2, -tHdf / 2, hdfMat);
+      registerExplodable(backG, new THREE.Vector3(0, 0, -110), 'BACK', `${mod.code}-HDF`);
+
+      // 45° Diagonal Hinged Door
+      const dropMm =
+        mod.handleSystem === 'DROP_FRONT_WALL' ? Math.max(0, mod.dropFrontWallMm ?? 18) : 0;
+      const doorBotY = plinthH + gaps.marginBottomMm - dropMm;
+      const doorH = carcassH - gaps.marginTopMm - gaps.marginBottomMm + dropMm;
+      const pA = returnOnRight ? new THREE.Vector3(0, doorBotY, D) : new THREE.Vector3(D, doorBotY, secW);
+      const pB = returnOnRight ? new THREE.Vector3(W - D, doorBotY, secW) : new THREE.Vector3(W, doorBotY, D);
+      const diagLen = Math.max(140, pA.distanceTo(pB) - 4);
+      const baseYaw = Math.atan2(-(pB.z - pA.z), pB.x - pA.x); // aligns local +X from pA to pB, +Z outward!
+      const hingeRight = mod.hingeSide === 'RIGHT';
+      const animKey = `${mod.id}::diag45-door-0`;
+
+      const doorHolder = new THREE.Group();
+      rootGroup.add(doorHolder);
+      frontsNodes.push(doorHolder);
+
+      const frameAlign = new THREE.Group();
+      frameAlign.position.copy(hingeRight ? pB : pA);
+      frameAlign.rotation.y = baseYaw;
+      doorHolder.add(frameAlign);
+
+      const pivot = new THREE.Group();
+      frameAlign.add(pivot);
+
+      const cx = hingeRight ? -diagLen / 2 : diagLen / 2;
+      addBoxMesh(pivot, diagLen, doorH, tFront, cx, doorH / 2, tFront / 2, frontMat, {
+        animKey,
+        isFront: true,
+      });
+      addBelVisoMillingDetails(pivot, cx, 0, diagLen, doorH, tFront, animKey, true);
+      addHandleOnDoor(
+        pivot,
+        hingeRight ? -diagLen + 38 : diagLen - 38,
+        110,
+        tFront,
+        false,
+        168,
+        animKey
+      );
+
+      registerExplodable(
+        doorHolder,
+        new THREE.Vector3(returnOnRight ? -120 : 120, 0, 140),
+        'FRONT',
+        `${mod.code}-F-DIAG45`
+      );
+
+      animatedControllers.set(animKey, {
+        key: animKey,
+        moduleId: mod.id,
+        kind: 'HINGED_DOOR',
+        currentProgress: 0,
+        applyProgress: (p) => {
+          const ang = p * ((88 * Math.PI) / 180);
+          pivot.rotation.y = hingeRight ? ang : -ang;
+        },
+      });
 
       moduleRecords.set(mod.id, {
         module: mod,
@@ -1026,6 +1175,10 @@ export function buildAllCabinets3D(
       registerExplodable(vrg, new THREE.Vector3(190, 0, 0), 'FILLER', `${mod.code}-BOK-WID-P`);
     }
 
+    const isOpenWine = mod.kind === 'BASE_OPEN_WINE';
+    const sideBoardMat = isOpenWine ? frontMat : corpusMatVertical;
+    const horizBoardMat = isOpenWine ? frontMat : corpusMatHorizontal;
+
     // 3. Carcass Sides (Left & Right) supporting SIDES_THROUGH vs BOTTOM_THROUGH and hasBackSlope!
     const sidesThrough = joinery.assemblyMode === 'SIDES_THROUGH';
     const sideBottomY = sidesThrough ? plinthH : plinthH + tCorp;
@@ -1061,7 +1214,7 @@ export function buildAllCabinets3D(
           }
           const geo = createZYExtrudedGeometry(ptsZY, tCorp);
           disposableGeometries.push(geo);
-          const mesh = new THREE.Mesh(geo, corpusMatVertical);
+          const mesh = new THREE.Mesh(geo, sideBoardMat);
           mesh.position.set(xLeftFace, 0, 0);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
@@ -1088,7 +1241,7 @@ export function buildAllCabinets3D(
         xLeftFace + tCorp / 2,
         bottomLocalY + hSide / 2,
         depthFrontZ / 2,
-        corpusMatVertical
+        sideBoardMat
       );
       registerExplodable(sg, expVec, role, lbl);
     };
@@ -1115,20 +1268,56 @@ export function buildAllCabinets3D(
       `${mod.code}-BOK-P`
     );
 
-    // 4. Bottom Panel
+    // 4. Bottom Panel (open tension rails on WALL_DISH_DRYER, elevated shelf on WALL_HOOD_INSERT)
     const bottomGroup = new THREE.Group();
     rootGroup.add(bottomGroup);
     const bottomW = sidesThrough ? W - 2 * tCorp : W;
-    addBoxMesh(
-      bottomGroup,
-      bottomW,
-      tCorp,
-      D,
-      W / 2,
-      plinthH + tCorp / 2,
-      D / 2,
-      corpusMatHorizontal
-    );
+    if (mod.kind === 'WALL_DISH_DRYER') {
+      // Open vented bottom frame: front & rear 65mm aluminium/board rails (no solid bottom!)
+      addBoxMesh(
+        bottomGroup,
+        W - 2 * tCorp,
+        tCorp,
+        55,
+        W / 2,
+        plinthH + tCorp / 2,
+        28,
+        horizBoardMat
+      );
+      addBoxMesh(
+        bottomGroup,
+        W - 2 * tCorp,
+        tCorp,
+        48,
+        W / 2,
+        plinthH + tCorp / 2,
+        D - 24,
+        materials.aluminiumMaterial
+      );
+    } else if (mod.kind === 'WALL_HOOD_INSERT') {
+      const hoodElev = Math.max(0, Math.min(200, mod.hoodElevationMm ?? 60));
+      addBoxMesh(
+        bottomGroup,
+        W - 2 * tCorp,
+        tCorp,
+        D,
+        W / 2,
+        plinthH + hoodElev + tCorp / 2,
+        D / 2,
+        horizBoardMat
+      );
+    } else {
+      addBoxMesh(
+        bottomGroup,
+        bottomW,
+        tCorp,
+        D,
+        W / 2,
+        plinthH + tCorp / 2,
+        D / 2,
+        horizBoardMat
+      );
+    }
     registerExplodable(bottomGroup, new THREE.Vector3(0, -60, 0), 'BOTTOM', `${mod.code}-WD`);
 
     // 5. Top Panel / Stretchers / Sloped or Stepped Top
@@ -1243,13 +1432,31 @@ export function buildAllCabinets3D(
     }
     registerExplodable(topGroup, new THREE.Vector3(0, 115, 0), 'TOP', `${mod.code}-WG`);
 
-    // 6. Back HDF (supports APPLIED vs GROOVED, side slope polygon, AND 2-piece back slope HDF!)
+    // 6. Back HDF (or full 18/19 mm decorative furniture back on BASE_ISLAND & BASE_OPEN_WINE!)
     const hdfSetbackZ =
-      joinery.backMountMode === 'GROOVED' ? Math.max(8, joinery.backGrooveSetbackMm) : 0;
+      mod.kind === 'BASE_ISLAND' || mod.kind === 'BASE_OPEN_WINE'
+        ? 0
+        : joinery.backMountMode === 'GROOVED'
+          ? Math.max(8, joinery.backGrooveSetbackMm)
+          : 0;
     const backGroup = new THREE.Group();
     rootGroup.add(backGroup);
 
-    if (mod.kind !== 'BASE_SINK') {
+    if (mod.kind === 'BASE_ISLAND' || mod.kind === 'BASE_OPEN_WINE') {
+      // Full decorative 18/19 mm rear panel in frontDecorId (no raw HDF visible from salon side!)
+      addBoxMesh(
+        backGroup,
+        W,
+        carcassH,
+        tFront,
+        W / 2,
+        plinthH + carcassH / 2,
+        -tFront / 2,
+        frontMat,
+        { isFront: false }
+      );
+      registerExplodable(backGroup, new THREE.Vector3(0, 0, -145), 'BACK', `${mod.code}-PLECY-WID`);
+    } else if (mod.kind !== 'BASE_SINK') {
       if (hasBackSlope && mod.atticSlope) {
         const kneeY = Math.min(carcassMaxTopY - 40, Math.max(plinthH + 40, mod.atticSlope.backKneeHeightMm));
         // Piece 1: Lower vertical HDF from plinthH+2 to kneeY
@@ -1364,7 +1571,7 @@ export function buildAllCabinets3D(
       );
     }
 
-    // Helper: Build a sliding drawer box + front assembly
+    // Helper: Build a sliding drawer box + front assembly + visible metallic runners (Blum/Hettich/Muller)
     const buildDrawerUnit = (
       x0: number,
       x1: number,
@@ -1374,13 +1581,29 @@ export function buildAllCabinets3D(
       isInternalWardrobeDrawer: boolean,
       spacerLeftMm = 0,
       spacerRightMm = 0,
-      totalStackHeightForGrain = 760
+      totalStackHeightForGrain = 760,
+      internalFrontClearanceMm = 62
     ) => {
       const animKey = `${mod.id}::${isInternalWardrobeDrawer ? 'int-drawer' : 'drawer'}-${drawerIdx}-${Math.round(x0)}`;
       const dSpec = mod.drawers;
-      const construction = dSpec?.construction ?? 'SYSTEM_16MM';
-      const runnerLen = Math.min(D - 45, dSpec?.nominalRunnerLengthMm ?? 480);
-      const slideTravel = Math.min(runnerLen * 0.76, D * 0.74);
+      const runnerBrand = dSpec?.runnerBrand ?? 'BLUM_MERIVOBOX';
+      const isWoodUndermountBrand =
+        runnerBrand === 'BLUM_MOVENTO_WOOD' || runnerBrand === 'HETTICH_QUADRO_V6';
+      const construction = isWoodUndermountBrand
+        ? 'WOODEN_BOX'
+        : dSpec?.construction ?? 'SYSTEM_16MM';
+
+      const zFrontPlane = isInternalWardrobeDrawer ? D - internalFrontClearanceMm : D + 1;
+      const boxZEnd = isInternalWardrobeDrawer ? zFrontPlane - 2 : D - 4;
+      const backSlopeRearZ = evalBackSlopeRearLocalZ(mod, yBottom + frontH);
+      const minRearZ = Math.max(hdfSetbackZ + 12, backSlopeRearZ + 10);
+      const availRunnerDepth = Math.max(180, boxZEnd - minRearZ);
+      const nominalNL = dSpec?.nominalRunnerLengthMm ?? 500;
+      const autoFit = dSpec?.autoFitRunnerLength !== false;
+      const runnerLen = autoFit
+        ? Math.min(nominalNL, Math.max(240, availRunnerDepth - 10))
+        : Math.min(nominalNL, availRunnerDepth);
+      const slideTravel = Math.min(runnerLen * 0.78, Math.max(160, D * 0.72));
 
       const bayX0 = x0 + spacerLeftMm;
       const bayX1 = x1 - spacerRightMm;
@@ -1396,7 +1619,7 @@ export function buildAllCabinets3D(
             runnerLen,
             x0 + spacerLeftMm / 2,
             yBottom + frontH / 2,
-            D - 55 - runnerLen / 2,
+            boxZEnd - runnerLen / 2,
             corpusMatVertical
           );
         }
@@ -1408,7 +1631,7 @@ export function buildAllCabinets3D(
             runnerLen,
             x1 - spacerRightMm / 2,
             yBottom + frontH / 2,
-            D - 55 - runnerLen / 2,
+            boxZEnd - runnerLen / 2,
             corpusMatVertical
           );
         }
@@ -1425,12 +1648,67 @@ export function buildAllCabinets3D(
       const slideGroup = new THREE.Group();
       drawerHolder.add(slideGroup);
 
-      const zFrontPlane = isInternalWardrobeDrawer ? D - 62 : D + 1;
-      const boxZEnd = isInternalWardrobeDrawer ? D - 64 : D - 4;
-      const boxZStart = Math.max(hdfSetbackZ + 18, boxZEnd - runnerLen);
+      const boxZStart = Math.max(minRearZ, boxZEnd - runnerLen);
       const boxDepth = Math.max(140, boxZEnd - boxZStart);
       const boxCenterZ = (boxZStart + boxZEnd) / 2;
       const boxSideH = Math.max(68, Math.min(175, frontH - 38));
+
+      // Stationary metallic carcass runner rails mounted on left & right inner bay walls
+      const wallInnerLeftX = isInternalWardrobeDrawer ? bayX0 + 3 : bayX0 + tCorp + 3;
+      const wallInnerRightX = isInternalWardrobeDrawer ? bayX1 - 3 : bayX1 - tCorp - 3;
+      const runnerRailY = yBottom + 24;
+      const runnerMat =
+        runnerBrand === 'BLUM_MERIVOBOX' || runnerBrand === 'HETTICH_AVANTECH_YOU'
+          ? materials.darkSteelMaterial
+          : materials.chromeRodMaterial;
+      addBoxMesh(
+        drawerHolder,
+        6,
+        22,
+        boxDepth,
+        wallInnerLeftX,
+        runnerRailY,
+        boxCenterZ,
+        materials.aluminiumMaterial,
+        { trackSelectionEdge: false }
+      );
+      addBoxMesh(
+        drawerHolder,
+        6,
+        22,
+        boxDepth,
+        wallInnerRightX,
+        runnerRailY,
+        boxCenterZ,
+        materials.aluminiumMaterial,
+        { trackSelectionEdge: false }
+      );
+
+      // Telescoping moving runner bars extending smoothly alongside the drawer box
+      const runnerTelescopeGroup = new THREE.Group();
+      drawerHolder.add(runnerTelescopeGroup);
+      addBoxMesh(
+        runnerTelescopeGroup,
+        5,
+        14,
+        boxDepth * 0.92,
+        wallInnerLeftX + 5,
+        runnerRailY,
+        boxCenterZ,
+        runnerMat,
+        { trackSelectionEdge: false }
+      );
+      addBoxMesh(
+        runnerTelescopeGroup,
+        5,
+        14,
+        boxDepth * 0.92,
+        wallInnerRightX - 5,
+        runnerRailY,
+        boxCenterZ,
+        runnerMat,
+        { trackSelectionEdge: false }
+      );
 
       // Drawer Front
       const fW = isInternalWardrobeDrawer
@@ -1481,11 +1759,14 @@ export function buildAllCabinets3D(
         );
       }
 
-      // Drawer Box (SYSTEM_16MM steel Tandembox vs WOODEN_BOX board box)
+      // Drawer Box (SYSTEM_16MM steel Merivobox/Tandembox/AvanTech/Muller vs WOODEN_BOX Movento/Quadro)
       const innerClearW = isInternalWardrobeDrawer ? bayW - 24 : bayW - 2 * tCorp - 24;
       if (construction === 'SYSTEM_16MM' && !isInternalWardrobeDrawer) {
-        // Steel double-wall sides + 16mm bottom + 16mm back
         const sideThick = 13;
+        const sysMat =
+          runnerBrand === 'MULLER_BOX_PROFI' || runnerBrand === 'BLUM_TANDEMBOX_ANTARO'
+            ? materials.aluminiumMaterial
+            : materials.darkSteelMaterial;
         addBoxMesh(
           slideGroup,
           sideThick,
@@ -1494,7 +1775,7 @@ export function buildAllCabinets3D(
           (bayX0 + bayX1) / 2 - innerClearW / 2,
           yBottom + 18 + boxSideH / 2,
           boxCenterZ,
-          materials.darkSteelMaterial,
+          sysMat,
           { animKey, trackSelectionEdge: false }
         );
         addBoxMesh(
@@ -1505,7 +1786,7 @@ export function buildAllCabinets3D(
           (bayX0 + bayX1) / 2 + innerClearW / 2,
           yBottom + 18 + boxSideH / 2,
           boxCenterZ,
-          materials.darkSteelMaterial,
+          sysMat,
           { animKey, trackSelectionEdge: false }
         );
         // 16mm Bottom & Back
@@ -1532,7 +1813,7 @@ export function buildAllCabinets3D(
           { animKey, trackSelectionEdge: false }
         );
       } else {
-        // Full wooden box (2 board sides + inner front + back + HDF/board bottom)
+        // Full wooden box (2 board sides + inner front + back + bottom) + undermount steel runner clips
         const bt = tDrawer;
         const boxOuterW = Math.max(100, innerClearW);
         const cx = (bayX0 + bayX1) / 2;
@@ -1591,6 +1872,29 @@ export function buildAllCabinets3D(
           hdfMat,
           { animKey, trackSelectionEdge: false }
         );
+        // Concealed undermount steel runner flanges under wooden drawer
+        addBoxMesh(
+          slideGroup,
+          18,
+          10,
+          boxDepth - 12,
+          cx - boxOuterW / 2 + 16,
+          yBottom + 12,
+          boxCenterZ,
+          materials.chromeRodMaterial,
+          { animKey, trackSelectionEdge: false }
+        );
+        addBoxMesh(
+          slideGroup,
+          18,
+          10,
+          boxDepth - 12,
+          cx + boxOuterW / 2 - 16,
+          yBottom + 12,
+          boxCenterZ,
+          materials.chromeRodMaterial,
+          { animKey, trackSelectionEdge: false }
+        );
       }
 
       registerExplodable(
@@ -1607,6 +1911,7 @@ export function buildAllCabinets3D(
         currentProgress: 0,
         applyProgress: (p) => {
           slideGroup.position.z = p * slideTravel;
+          runnerTelescopeGroup.position.z = p * slideTravel * 0.55;
         },
       });
     };
@@ -1682,29 +1987,101 @@ export function buildAllCabinets3D(
       } else {
         const rectH = Math.max(60, Math.min(hLeft, hRight) - yBottom);
         const localCenterX = hingeOn === 'LEFT' ? doorW / 2 : -doorW / 2;
-        const { mesh, edges } = addBoxMesh(
-          pivot,
-          doorW,
-          rectH,
-          tFront,
-          localCenterX,
-          rectH / 2,
-          tFront / 2,
-          frontMat,
-          { animKey, isFront: true }
-        );
-        doorMeshes.push(mesh);
-        doorEdgeLines.push(edges);
-        addBelVisoMillingDetails(
-          pivot,
-          localCenterX,
-          0,
-          doorW,
-          rectH,
-          tFront,
-          animKey,
-          mod.zone === 'KITCHEN' && mod.kind.startsWith('WALL_')
-        );
+        const isAluGlassFrame =
+          mod.kind === 'WALL_VITRINE_GLASS' ||
+          frontMillingProfile === 'BELVISO_ALU_GLASS_FRAME';
+
+        if (isAluGlassFrame && doorW >= 120 && rectH >= 160) {
+          // True 4-sided anodized aluminium perimeter frame (BelViso Glass) + 4 mm translucent Antisol glass
+          const frameBar = 38;
+          const frameMat = materials.getVitrineFrameMaterial(mod.vitrineFrameColor);
+          const glassMat =
+            frontSpec.viyarCategory === 'BELVISO_ALU_GLASS'
+              ? frontMat
+              : materials.getBoardMaterial('VIYAR_BELVISO_GLASS_GRAPHITE', 'NONE');
+
+          const fLeft = addBoxMesh(
+            pivot,
+            frameBar,
+            rectH,
+            20,
+            localCenterX - doorW / 2 + frameBar / 2,
+            rectH / 2,
+            10,
+            frameMat,
+            { animKey, isFront: true }
+          );
+          const fRight = addBoxMesh(
+            pivot,
+            frameBar,
+            rectH,
+            20,
+            localCenterX + doorW / 2 - frameBar / 2,
+            rectH / 2,
+            10,
+            frameMat,
+            { animKey, isFront: true }
+          );
+          const fTop = addBoxMesh(
+            pivot,
+            doorW - 2 * frameBar,
+            frameBar,
+            20,
+            localCenterX,
+            rectH - frameBar / 2,
+            10,
+            frameMat,
+            { animKey, isFront: true }
+          );
+          const fBot = addBoxMesh(
+            pivot,
+            doorW - 2 * frameBar,
+            frameBar,
+            20,
+            localCenterX,
+            frameBar / 2,
+            10,
+            frameMat,
+            { animKey, isFront: true }
+          );
+          const pane = addBoxMesh(
+            pivot,
+            doorW - 2 * frameBar + 6,
+            rectH - 2 * frameBar + 6,
+            4,
+            localCenterX,
+            rectH / 2,
+            11,
+            glassMat,
+            { animKey, isFront: true, trackSelectionEdge: false }
+          );
+          doorMeshes.push(fLeft.mesh, fRight.mesh, fTop.mesh, fBot.mesh, pane.mesh);
+          doorEdgeLines.push(fLeft.edges, fRight.edges, fTop.edges, fBot.edges);
+        } else {
+          const { mesh, edges } = addBoxMesh(
+            pivot,
+            doorW,
+            rectH,
+            tFront,
+            localCenterX,
+            rectH / 2,
+            tFront / 2,
+            frontMat,
+            { animKey, isFront: true }
+          );
+          doorMeshes.push(mesh);
+          doorEdgeLines.push(edges);
+          addBelVisoMillingDetails(
+            pivot,
+            localCenterX,
+            0,
+            doorW,
+            rectH,
+            tFront,
+            animKey,
+            mod.zone === 'KITCHEN' && mod.kind.startsWith('WALL_')
+          );
+        }
       }
 
       // Ø35mm Hinge Cups & Mounting Plates on Hinge Edge (safely below any sloped bevel!)
@@ -1955,7 +2332,369 @@ export function buildAllCabinets3D(
         break;
       }
 
+      case 'BASE_CORNER_MAGIC': {
+        // Blind corner carcass + hinged door + articulating 2-tier Magic Corner / LeMans chrome trays!
+        const blindW = Math.min(W * 0.54, Math.max(420, (mod.secondaryWidthMm ?? 600) - 60));
+        const blindOnLeft = mod.hingeSide !== 'RIGHT';
+        const openX0 = blindOnLeft ? blindW + gaps.gapVerticalMm : frontX0;
+        const openX1 = blindOnLeft ? frontX1 : W - blindW - gaps.gapVerticalMm;
+        const openW = Math.max(260, openX1 - openX0);
+        const animKey = `${mod.id}::magic-corner`;
+
+        const blindGroup = new THREE.Group();
+        rootGroup.add(blindGroup);
+        frontsNodes.push(blindGroup);
+
+        if (blindOnLeft) {
+          addBoxMesh(
+            blindGroup,
+            blindW,
+            frontTopY - frontBottomY,
+            tFront,
+            blindW / 2,
+            (frontBottomY + frontTopY) / 2,
+            D + tFront / 2,
+            corpusMatVertical
+          );
+          addBoxMesh(
+            blindGroup,
+            tFront,
+            frontTopY - frontBottomY,
+            58,
+            blindW - tFront / 2,
+            (frontBottomY + frontTopY) / 2,
+            D + tFront + 29,
+            frontMat
+          );
+        } else {
+          addBoxMesh(
+            blindGroup,
+            blindW,
+            frontTopY - frontBottomY,
+            tFront,
+            W - blindW / 2,
+            (frontBottomY + frontTopY) / 2,
+            D + tFront / 2,
+            corpusMatVertical
+          );
+          addBoxMesh(
+            blindGroup,
+            tFront,
+            frontTopY - frontBottomY,
+            58,
+            W - blindW + tFront / 2,
+            (frontBottomY + frontTopY) / 2,
+            D + tFront + 29,
+            frontMat
+          );
+        }
+        registerExplodable(blindGroup, new THREE.Vector3(0, 0, 120), 'FILLER', `${mod.code}-BL-MC`);
+
+        // 2-tier articulating Magic Corner pull-out chrome-rimmed trays
+        const frontTrayGroup = new THREE.Group();
+        const rearTrayGroup = new THREE.Group();
+        rootGroup.add(frontTrayGroup, rearTrayGroup);
+        interiorHighlightNodes.push(frontTrayGroup, rearTrayGroup);
+
+        const trayW = Math.max(200, openW - 55);
+        const trayD = Math.max(260, D - 110);
+        const trayFrontCenterX = (openX0 + openX1) / 2;
+        const trayRearCenterX = blindOnLeft ? blindW * 0.52 : W - blindW * 0.52;
+        const trayYs = [plinthH + 140, plinthH + carcassH * 0.58];
+
+        for (const ty of trayYs) {
+          addBoxMesh(frontTrayGroup, trayW, 18, trayD, trayFrontCenterX, ty, D * 0.52, materials.darkSteelMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(frontTrayGroup, trayW, 8, 8, trayFrontCenterX, ty + 48, D * 0.52 + trayD / 2 - 4, materials.chromeRodMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(frontTrayGroup, 8, 8, trayD, trayFrontCenterX - trayW / 2 + 4, ty + 48, D * 0.52, materials.chromeRodMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(frontTrayGroup, 8, 8, trayD, trayFrontCenterX + trayW / 2 - 4, ty + 48, D * 0.52, materials.chromeRodMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+
+          addBoxMesh(rearTrayGroup, trayW * 0.92, 18, trayD, trayRearCenterX, ty, D * 0.48, materials.darkSteelMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(rearTrayGroup, trayW * 0.92, 8, 8, trayRearCenterX, ty + 48, D * 0.48 + trayD / 2 - 4, materials.chromeRodMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+        }
+
+        // Hinged door on open half linked directly to the articulating Magic Corner mechanism
+        const hingeOn: 'LEFT' | 'RIGHT' = blindOnLeft ? 'RIGHT' : 'LEFT';
+        const doorHolder = new THREE.Group();
+        rootGroup.add(doorHolder);
+        frontsNodes.push(doorHolder);
+        const pivot = new THREE.Group();
+        pivot.position.set(hingeOn === 'LEFT' ? openX0 : openX1, frontBottomY, D + 1.5);
+        doorHolder.add(pivot);
+        const doorH = frontTopY - frontBottomY;
+        const localCenterX = hingeOn === 'LEFT' ? openW / 2 : -openW / 2;
+        addBoxMesh(pivot, openW, doorH, tFront, localCenterX, doorH / 2, tFront / 2, frontMat, {
+          animKey,
+          isFront: true,
+        });
+        addBelVisoMillingDetails(pivot, localCenterX, 0, openW, doorH, tFront, animKey, false);
+        addHandleOnDoor(
+          pivot,
+          hingeOn === 'LEFT' ? openW - 38 : -(openW - 38),
+          Math.max(80, doorH - 115),
+          tFront,
+          false,
+          168,
+          animKey
+        );
+        registerExplodable(doorHolder, new THREE.Vector3(0, 0, 210), 'FRONT', `${mod.code}-F1`);
+
+        const lateralShift = trayFrontCenterX - trayRearCenterX;
+        animatedControllers.set(animKey, {
+          key: animKey,
+          moduleId: mod.id,
+          kind: 'HINGED_DOOR',
+          currentProgress: 0,
+          applyProgress: (p) => {
+            pivot.rotation.y =
+              hingeOn === 'LEFT' ? -p * ((92 * Math.PI) / 180) : p * ((92 * Math.PI) / 180);
+            frontTrayGroup.position.z = p * (D * 0.72);
+            rearTrayGroup.position.x = p * lateralShift * 0.88;
+            rearTrayGroup.position.z = Math.max(0, p - 0.35) * (D * 0.36);
+          },
+        });
+        break;
+      }
+
+      case 'BASE_CARGO':
+      case 'WALL_CARGO': {
+        // Pull-out front carrying multi-tier chrome wire Cargo baskets & side rails
+        const animKey = `${mod.id}::cargo-pullout`;
+        const cargoHolder = new THREE.Group();
+        rootGroup.add(cargoHolder);
+        frontsNodes.push(cargoHolder);
+
+        const slideGroup = new THREE.Group();
+        cargoHolder.add(slideGroup);
+
+        const frontW = frontX1 - frontX0;
+        const frontH = frontTopY - frontBottomY;
+        addBoxMesh(
+          slideGroup,
+          frontW,
+          frontH,
+          tFront,
+          W / 2,
+          frontBottomY + frontH / 2,
+          D + tFront / 2 + 1,
+          frontMat,
+          { animKey, isFront: true }
+        );
+        addBelVisoMillingDetails(
+          slideGroup,
+          W / 2,
+          frontBottomY,
+          frontW,
+          frontH,
+          D + tFront + 1,
+          animKey,
+          mod.kind === 'WALL_CARGO'
+        );
+        addHandleOnDoor(
+          slideGroup,
+          W / 2,
+          mod.kind === 'WALL_CARGO' ? frontBottomY + 110 : frontTopY - 115,
+          D + tFront + 1,
+          false,
+          168,
+          animKey
+        );
+
+        const innerW = Math.max(85, W - 2 * tCorp - 24);
+        const basketD = Math.max(200, D - hdfSetbackZ - 42);
+        const basketZCenter = D - 18 - basketD / 2;
+        const tiers = mod.kind === 'WALL_CARGO' ? 3 : 2;
+
+        // Vertical chrome cargo frame masts + side guide rails
+        addBoxMesh(slideGroup, 10, carcassH - 55, 16, W / 2 - innerW / 2 + 6, plinthH + carcassH / 2, D - 24, materials.chromeRodMaterial, {
+          animKey,
+          trackSelectionEdge: false,
+        });
+        addBoxMesh(slideGroup, 10, carcassH - 55, 16, W / 2 + innerW / 2 - 6, plinthH + carcassH / 2, D - 24, materials.chromeRodMaterial, {
+          animKey,
+          trackSelectionEdge: false,
+        });
+        addBoxMesh(rootGroup, 6, 22, basketD, tCorp + 3, plinthH + 42, basketZCenter, materials.aluminiumMaterial, {
+          trackSelectionEdge: false,
+        });
+        addBoxMesh(rootGroup, 6, 22, basketD, W - tCorp - 3, plinthH + 42, basketZCenter, materials.aluminiumMaterial, {
+          trackSelectionEdge: false,
+        });
+
+        for (let ti = 0; ti < tiers; ti++) {
+          const by = plinthH + 55 + ti * ((carcassH - 135) / Math.max(1, tiers));
+          addBoxMesh(slideGroup, innerW, 10, basketD, W / 2, by, basketZCenter, materials.darkSteelMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(slideGroup, 6, 6, basketD, W / 2 - innerW / 2 + 4, by + 58, basketZCenter, materials.chromeRodMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(slideGroup, 6, 6, basketD, W / 2 + innerW / 2 - 4, by + 58, basketZCenter, materials.chromeRodMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(slideGroup, innerW, 6, 6, W / 2, by + 58, basketZCenter - basketD / 2 + 4, materials.chromeRodMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+        }
+
+        registerExplodable(cargoHolder, new THREE.Vector3(0, 0, 220), 'FRONT', `${mod.code}-CARGO`);
+        const cargoTravel = Math.min(basketD * 0.82, D * 0.78);
+        animatedControllers.set(animKey, {
+          key: animKey,
+          moduleId: mod.id,
+          kind: 'DRAWER',
+          currentProgress: 0,
+          applyProgress: (p) => {
+            slideGroup.position.z = p * cargoTravel;
+          },
+        });
+        break;
+      }
+
+      case 'BASE_WASTE_SORTER': {
+        // Pull-out front carrying twin/triple recycling waste sorting bins on side runners
+        const animKey = `${mod.id}::waste-sorter`;
+        const sorterHolder = new THREE.Group();
+        rootGroup.add(sorterHolder);
+        frontsNodes.push(sorterHolder);
+
+        const slideGroup = new THREE.Group();
+        sorterHolder.add(slideGroup);
+
+        const frontW = frontX1 - frontX0;
+        const frontH = frontTopY - frontBottomY;
+        addBoxMesh(
+          slideGroup,
+          frontW,
+          frontH,
+          tFront,
+          W / 2,
+          frontBottomY + frontH / 2,
+          D + tFront / 2 + 1,
+          frontMat,
+          { animKey, isFront: true }
+        );
+        addBelVisoMillingDetails(slideGroup, W / 2, frontBottomY, frontW, frontH, D + tFront + 1, animKey, false);
+        addHandleOnDoor(slideGroup, W / 2, frontTopY - 62, D + tFront + 1, true, Math.min(196, frontW * 0.5), animKey);
+
+        const innerW = Math.max(220, W - 2 * tCorp - 28);
+        const cradleD = Math.max(300, D - hdfSetbackZ - 48);
+        const cradleZ = D - 18 - cradleD / 2;
+
+        addBoxMesh(rootGroup, 7, 26, cradleD, tCorp + 4, plinthH + 38, cradleZ, materials.aluminiumMaterial, {
+          trackSelectionEdge: false,
+        });
+        addBoxMesh(rootGroup, 7, 26, cradleD, W - tCorp - 4, plinthH + 38, cradleZ, materials.aluminiumMaterial, {
+          trackSelectionEdge: false,
+        });
+        addBoxMesh(slideGroup, innerW, 14, cradleD, W / 2, plinthH + 38, cradleZ, materials.darkSteelMaterial, {
+          animKey,
+          trackSelectionEdge: false,
+        });
+
+        const binCount = W >= 560 ? 3 : 2;
+        const binW = (innerW - (binCount + 1) * 14) / binCount;
+        const binH = Math.min(340, carcassH * 0.54);
+        const binD = Math.min(310, cradleD - 28);
+        for (let bi = 0; bi < binCount; bi++) {
+          const bx = W / 2 - innerW / 2 + 14 + binW / 2 + bi * (binW + 14);
+          addBoxMesh(slideGroup, binW, binH, binD, bx, plinthH + 45 + binH / 2, cradleZ, materials.golaProfileMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(slideGroup, binW + 6, 16, binD + 6, bx, plinthH + 45 + binH + 6, cradleZ, materials.darkSteelMaterial, {
+            animKey,
+            trackSelectionEdge: false,
+          });
+        }
+
+        registerExplodable(sorterHolder, new THREE.Vector3(0, 0, 220), 'DRAWER', `${mod.code}-SORT`);
+        const sorterTravel = Math.min(cradleD * 0.78, D * 0.72);
+        animatedControllers.set(animKey, {
+          key: animKey,
+          moduleId: mod.id,
+          kind: 'DRAWER',
+          currentProgress: 0,
+          applyProgress: (p) => {
+            slideGroup.position.z = p * sorterTravel;
+          },
+        });
+        break;
+      }
+
+      case 'BASE_OPEN_WINE': {
+        // Open frontless bookcase / wine bottle lattice finished in frontDecorId
+        const innerW = W - 2 * tCorp;
+        const innerD = D - 10;
+        const shelfCnt = Math.max(3, Math.min(5, mod.shelfCount || 4));
+        const yMin = plinthH + tCorp;
+        const yMax = carcassMaxTopY - tCorp;
+
+        for (let i = 1; i <= shelfCnt; i++) {
+          const sy = yMin + ((yMax - yMin) * i) / (shelfCnt + 1);
+          const shG = new THREE.Group();
+          rootGroup.add(shG);
+          addBoxMesh(shG, innerW, tCorp, innerD, W / 2, sy, innerD / 2, frontMat);
+          interiorHighlightNodes.push(shG);
+          registerExplodable(shG, new THREE.Vector3(0, 0, 60 + i * 14), 'SHELF', `${mod.code}-POL${i}`);
+        }
+        if (innerW >= 180) {
+          const divG = new THREE.Group();
+          rootGroup.add(divG);
+          addBoxMesh(divG, tCorp, yMax - yMin, innerD, W / 2, (yMin + yMax) / 2, innerD / 2, frontMat);
+          registerExplodable(divG, new THREE.Vector3(0, 0, 90), 'DIVIDER', `${mod.code}-KRATKA`);
+        }
+        break;
+      }
+
+      case 'BASE_INDUCTION_DRAWERS':
+      case 'BASE_ISLAND':
       case 'BASE_DRAWERS': {
+        if (mod.kind === 'BASE_INDUCTION_DRAWERS') {
+          const shieldG = new THREE.Group();
+          rootGroup.add(shieldG);
+          const shieldY = carcassMaxTopY - 68;
+          addBoxMesh(
+            shieldG,
+            W - 2 * tCorp,
+            16,
+            D - hdfSetbackZ - 42,
+            W / 2,
+            shieldY,
+            hdfSetbackZ + (D - hdfSetbackZ - 42) / 2,
+            corpusMatHorizontal
+          );
+          interiorHighlightNodes.push(shieldG);
+          registerExplodable(shieldG, new THREE.Vector3(0, 50, 70), 'SHELF', `${mod.code}-OSL-TERM`);
+        }
+
+        if (mod.kind === 'BASE_ISLAND' && (!mod.drawers || mod.drawers.count <= 0)) {
+          buildShelvesInSpan(tCorp, W - tCorp, plinthH + tCorp, carcassMaxTopY - tCorp, mod.shelfCount || 1);
+          buildDoorRow(frontX0, frontX1, frontBottomY, frontTopY, mod.doorCount || 2, false);
+          break;
+        }
+
         const dCount = mod.drawers?.count ?? 3;
         const golaC = mod.handleSystem === 'GOLA_L_C' ? 18 : 0;
         const effectiveGap = gaps.gapHorizontalMm + golaC;
@@ -1966,7 +2705,6 @@ export function buildAllCabinets3D(
           effectiveGap,
           mod.drawers?.customHeightsRatioOrMm
         );
-        // Order bottom-to-top so larger deep drawers sit on bottom if customHeights starts with small top cutlery drawer
         const orderedBottomUp = [...heights].reverse();
         let curY = frontBottomY;
         for (let i = 0; i < orderedBottomUp.length; i++) {
@@ -1974,7 +2712,6 @@ export function buildAllCabinets3D(
           buildDrawerUnit(0, W, curY, dh, i, false, 0, 0, availH);
           curY += dh;
           if (i < orderedBottomUp.length - 1 && golaC > 0) {
-            // Intermediate Gola C-profile
             addBoxMesh(
               rootGroup,
               W - 2 * tCorp,
@@ -2058,6 +2795,113 @@ export function buildAllCabinets3D(
         break;
       }
 
+      case 'WALL_HOOD_INSERT': {
+        const hoodElev = Math.max(0, Math.min(200, mod.hoodElevationMm ?? 60));
+        const hoodG = new THREE.Group();
+        rootGroup.add(hoodG);
+        interiorHighlightNodes.push(hoodG);
+
+        addBoxMesh(
+          hoodG,
+          W - 2 * tCorp - 12,
+          Math.max(36, hoodElev),
+          D - 36,
+          W / 2,
+          plinthH + Math.max(18, hoodElev / 2),
+          D / 2,
+          materials.aluminiumMaterial,
+          { trackSelectionEdge: false }
+        );
+        addBoxMesh(
+          hoodG,
+          W - 2 * tCorp - 80,
+          6,
+          D - 95,
+          W / 2,
+          plinthH + 4,
+          D / 2,
+          materials.darkSteelMaterial,
+          { trackSelectionEdge: false }
+        );
+        const ductH = Math.max(120, carcassH - hoodElev - tCorp * 2);
+        const ductGeo = new THREE.CylinderGeometry(75, 75, ductH, 20);
+        disposableGeometries.push(ductGeo);
+        const ductMesh = new THREE.Mesh(ductGeo, materials.aluminiumMaterial);
+        ductMesh.position.set(W / 2, plinthH + hoodElev + tCorp + ductH / 2, D * 0.44);
+        ductMesh.userData = { moduleId: mod.id };
+        hoodG.add(ductMesh);
+
+        if (W >= 600) {
+          buildShelvesInSpan(tCorp, W / 2 - 90, plinthH + hoodElev + 160, carcassMaxTopY - tCorp, 2);
+          buildShelvesInSpan(W / 2 + 90, W - tCorp, plinthH + hoodElev + 160, carcassMaxTopY - tCorp, 2);
+        }
+
+        buildDoorRow(frontX0, frontX1, frontBottomY, frontTopY, mod.doorCount || (W >= 700 ? 2 : 1), false);
+        break;
+      }
+
+      case 'WALL_DISH_DRYER': {
+        const rackG = new THREE.Group();
+        rootGroup.add(rackG);
+        interiorHighlightNodes.push(rackG);
+
+        const innerW = W - 2 * tCorp - 8;
+        const rackD = Math.max(180, D - hdfSetbackZ - 46);
+        const rackZ = hdfSetbackZ + 22 + rackD / 2;
+        const tier1Y = plinthH + 110;
+        const tier2Y = plinthH + Math.min(carcassH * 0.56, 360);
+
+        addBoxMesh(rackG, innerW, 8, rackD, W / 2, plinthH + 42, rackZ, materials.aluminiumMaterial, {
+          trackSelectionEdge: false,
+        });
+        for (const ty of [tier1Y, tier2Y]) {
+          addBoxMesh(rackG, innerW, 10, 10, W / 2, ty, rackZ - rackD / 2 + 12, materials.chromeRodMaterial, {
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(rackG, innerW, 10, 10, W / 2, ty, rackZ + rackD / 2 - 12, materials.chromeRodMaterial, {
+            trackSelectionEdge: false,
+          });
+          const ribCount = Math.min(18, Math.max(6, Math.floor(innerW / 38)));
+          for (let ri = 0; ri < ribCount; ri++) {
+            const rx = W / 2 - innerW / 2 + 16 + (ri / Math.max(1, ribCount - 1)) * (innerW - 32);
+            addBoxMesh(rackG, 4, 4, rackD - 20, rx, ty, rackZ, materials.chromeRodMaterial, {
+              trackSelectionEdge: false,
+            });
+          }
+        }
+        registerExplodable(rackG, new THREE.Vector3(0, 0, 95), 'SHELF', `${mod.code}-OCIEKARKA`);
+
+        buildDoorRow(frontX0, frontX1, frontBottomY, frontTopY, mod.doorCount || (W >= 700 ? 2 : 1), false);
+        break;
+      }
+
+      case 'WALL_VITRINE_GLASS': {
+        const nShelves = Math.max(1, Math.min(4, mod.shelfCount || 2));
+        const innerW = W - 2 * tCorp - 4;
+        const shelfD = Math.max(120, D - hdfSetbackZ - 32);
+        for (let si = 1; si <= nShelves; si++) {
+          const sy = plinthH + tCorp + ((carcassH - 2 * tCorp) * si) / (nShelves + 1);
+          const sg = new THREE.Group();
+          rootGroup.add(sg);
+          addBoxMesh(
+            sg,
+            innerW,
+            6,
+            shelfD,
+            W / 2,
+            sy,
+            hdfSetbackZ + shelfD / 2,
+            materials.temperedShelfGlassMaterial,
+            { trackSelectionEdge: false }
+          );
+          interiorHighlightNodes.push(sg);
+          registerExplodable(sg, new THREE.Vector3(0, 0, 65 + si * 18), 'SHELF', `${mod.code}-SZKLO-${si}`);
+        }
+        buildDoorRow(frontX0, frontX1, frontBottomY, frontTopY, mod.doorCount || (W >= 750 ? 2 : 1), false);
+        break;
+      }
+
+      case 'WALL_MEZZANINE':
       case 'WALL_FLAP_SINGLE': {
         buildShelvesInSpan(tCorp, W - tCorp, plinthH + tCorp, carcassMaxTopY - tCorp, mod.shelfCount);
         const flapW = frontX1 - frontX0;
@@ -2371,6 +3215,17 @@ export function buildAllCabinets3D(
         const kneeTargetSecIdx =
           mod.atticSlope?.sideSlopeMode === 'RIGHT' ? secN - 1 : 0;
 
+        const isSlidingWardrobe =
+          mod.kind === 'WARDROBE_SLIDING' || Boolean(mod.slidingSystem && mod.slidingSystem.doorCount >= 2);
+        const slidingBrand = mod.slidingSystem?.systemBrand ?? 'STARKE_SLIM';
+        const slidingTrackZoneDepth = isSlidingWardrobe
+          ? Math.max(
+              18,
+              mod.slidingSystem?.trackZoneDepthMm ?? (slidingBrand === 'HETTICH_TOPLINE_L' ? 18 : 95)
+            )
+          : 0;
+        const slidingInteriorSetback = isSlidingWardrobe ? slidingTrackZoneDepth + 4 : 26;
+
         let curSecX = tCorp;
         const sectionBounds: Array<{ x0: number; x1: number }> = [];
 
@@ -2381,7 +3236,7 @@ export function buildAllCabinets3D(
           const sx1 = sx0 + sw;
           sectionBounds.push({ x0: sx0, x1: sx1 });
 
-          // Vertical divider after section (except last)
+          // Vertical divider after section (recessed by trackZoneDepthMm behind sliding tracks!)
           if (sIdx < secN - 1) {
             const divX = sx1;
             const divTopY = evalSideSlopeLocalY(mod, divX + tCorp / 2, mainCeilingLocalY - (loftH > 0 ? tCorp / 2 : tCorp));
@@ -2389,7 +3244,7 @@ export function buildAllCabinets3D(
               divX,
               divTopY,
               plinthH + tCorp,
-              D - (mod.kind === 'WARDROBE_SLIDING' ? 92 : 14),
+              Math.max(160, D - (isSlidingWardrobe ? slidingTrackZoneDepth + 4 : 14)),
               'DIVIDER',
               new THREE.Vector3((sIdx - (secN - 2) / 2) * 38, 0, 35),
               `${mod.code}-PRZ${sIdx + 1}`
@@ -2403,10 +3258,8 @@ export function buildAllCabinets3D(
 
           let secFloorY = plinthH + tCorp;
 
-          // If this section hosts external knee-zone drawers under attic slope:
           if (kneeDrawersCount > 0 && sIdx === kneeTargetSecIdx) {
             const capY = Math.min(secCeilY - 40, kneeZoneTopLocalY);
-            // Horizontal shelf capping the knee drawer zone
             const capRearZ = evalBackSlopeRearLocalZ(mod, capY);
             const capD = Math.max(120, D - capRearZ - 6);
             const capG = new THREE.Group();
@@ -2434,11 +3287,11 @@ export function buildAllCabinets3D(
             }
             secFloorY = capY + tCorp / 2;
           } else if (sec.internalDrawersCount > 0) {
-            // Internal wardrobe drawer container + hinge clearance spacers!
             const intCount = Math.min(5, sec.internalDrawersCount);
             const spacerW = Math.max(0, sec.hingeSpacerWidthMm ?? 30);
             const perDrawerH = 172;
             const stackH = intCount * perDrawerH + (intCount - 1) * 6;
+            const intFrontClear = isSlidingWardrobe ? slidingTrackZoneDepth + 12 : 62;
             if (secCeilY - secFloorY > stackH + 140) {
               let iy = secFloorY + 8;
               for (let di = 0; di < intCount; di++) {
@@ -2450,14 +3303,15 @@ export function buildAllCabinets3D(
                   di,
                   true,
                   spacerW,
-                  mod.hingeSide === 'SPLIT' ? spacerW : 0
+                  mod.hingeSide === 'SPLIT' ? spacerW : 0,
+                  760,
+                  intFrontClear
                 );
                 iy += perDrawerH + 6;
               }
-              // Cover shelf above internal drawer container
               const covY = iy + tCorp / 2;
               const covRearZ = evalBackSlopeRearLocalZ(mod, covY);
-              const frontDeduct = mod.kind === 'WARDROBE_SLIDING' ? 96 : 52;
+              const frontDeduct = isSlidingWardrobe ? slidingTrackZoneDepth + 4 : 52;
               const covD = Math.max(120, D - covRearZ - frontDeduct);
               const covG = new THREE.Group();
               rootGroup.add(covG);
@@ -2481,10 +3335,9 @@ export function buildAllCabinets3D(
             }
           }
 
-          // Hanging rod + top hat shelf vs regular shelf stack
-          const frontSetback = mod.kind === 'WARDROBE_SLIDING' ? 96 : 26;
+          // Hanging rod + top hat shelf vs regular shelf stack (recessed by slidingTrackZoneDepth!)
+          const frontSetback = slidingInteriorSetback;
           if (sec.hasHangingRod && secCeilY - secFloorY > 650) {
-            // Top shelf(ves) + chrome oval hanging rod
             const topShelves = Math.max(1, Math.min(2, sec.shelfCount));
             const rodZoneTopY = secCeilY - topShelves * 310;
             if (rodZoneTopY > secFloorY + 480) {
@@ -2499,7 +3352,7 @@ export function buildAllCabinets3D(
               rodGeo.rotateZ(Math.PI / 2);
               disposableGeometries.push(rodGeo);
               const rodMesh = new THREE.Mesh(rodGeo, materials.chromeRodMaterial);
-              rodMesh.scale.set(1, 1.35, 0.72); // Oval wardrobe rod profile
+              rodMesh.scale.set(1, 1.35, 0.72);
               rodMesh.position.set((sx0 + sx1) / 2, rodY, rodZ);
               rodMesh.userData = { moduleId: mod.id };
               rodG.add(rodMesh);
@@ -2514,9 +3367,9 @@ export function buildAllCabinets3D(
         }
 
         // =====================================================================
-        // WARDROBE FRONTS: SLIDING vs HINGED vs ATTIC SLOPED
+        // WARDROBE FRONTS: SLIDING (Starke / Sevroll / TopLine L) vs HINGED vs ATTIC SLOPED
         // =====================================================================
-        if (mod.kind === 'WARDROBE_SLIDING' || (mod.slidingSystem && mod.slidingSystem.doorCount >= 2)) {
+        if (isSlidingWardrobe) {
           const sl = mod.slidingSystem ?? {
             doorCount: Math.max(2, mod.doorCount || 2),
             handleOverlapWidthMm: 28,
@@ -2530,31 +3383,27 @@ export function buildAllCabinets3D(
           const innerOpenH = mainCeilingLocalY - plinthH - 2 * tCorp;
           const trackBaseY = plinthH + tCorp;
           const trackTopY = mainCeilingLocalY - tCorp;
-          const trackCenterZ = D - 44;
+          const trackDepthMm = Math.min(84, Math.max(40, slidingTrackZoneDepth - 8));
+          const trackCenterZ = D - trackDepthMm / 2 - 4;
+          const hasSoftClose = sl.softCloseDampers !== false;
 
-          // Aluminium Top & Bottom Double Track Rails
+          // Dual-channel Top Guide Track & Dual-ridge Bottom Floor Track (Szyna górna i dolna)
           const tracksGroup = new THREE.Group();
           rootGroup.add(tracksGroup);
-          addBoxMesh(
-            tracksGroup,
-            innerOpenW,
-            42,
-            82,
-            W / 2,
-            trackTopY - 21,
-            trackCenterZ,
-            materials.aluminiumMaterial
-          );
-          addBoxMesh(
-            tracksGroup,
-            innerOpenW,
-            16,
-            80,
-            W / 2,
-            trackBaseY + 8,
-            trackCenterZ,
-            materials.aluminiumMaterial
-          );
+          addBoxMesh(tracksGroup, innerOpenW, 42, trackDepthMm, W / 2, trackTopY - 21, trackCenterZ, materials.aluminiumMaterial);
+          addBoxMesh(tracksGroup, innerOpenW, 8, 8, W / 2, trackTopY - 40, trackCenterZ - 20, materials.darkSteelMaterial, {
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(tracksGroup, innerOpenW, 8, 8, W / 2, trackTopY - 40, trackCenterZ + 20, materials.darkSteelMaterial, {
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(tracksGroup, innerOpenW, 12, trackDepthMm - 2, W / 2, trackBaseY + 6, trackCenterZ, materials.aluminiumMaterial);
+          addBoxMesh(tracksGroup, innerOpenW, 7, 5, W / 2, trackBaseY + 14, trackCenterZ - 18, materials.chromeRodMaterial, {
+            trackSelectionEdge: false,
+          });
+          addBoxMesh(tracksGroup, innerOpenW, 7, 5, W / 2, trackBaseY + 14, trackCenterZ + 18, materials.chromeRodMaterial, {
+            trackSelectionEdge: false,
+          });
           registerExplodable(tracksGroup, new THREE.Vector3(0, 0, 120), 'SLIDING', `${mod.code}-TOR`);
 
           const nDoors = Math.max(2, Math.min(5, sl.doorCount));
@@ -2579,10 +3428,42 @@ export function buildAllCabinets3D(
             frontsNodes.push(wingHolder);
 
             const wingSlide = new THREE.Group();
-            wingSlide.position.set(baseLeftX, trackBaseY + 14, trackOffsetZ);
+            wingSlide.position.set(baseLeftX, trackBaseY + 16, trackOffsetZ);
             wingHolder.add(wingSlide);
 
-            // Left & Right vertical aluminium handle stiles
+            // Bottom roller carriages (wózki jezdne łożyskowane) & top guide rollers + soft-close dampers!
+            const carriageXs = [stileW + 55, leafW - stileW - 55];
+            for (const cx of carriageXs) {
+              addBoxMesh(wingSlide, 54, 18, 16, cx, 4, 0, materials.darkSteelMaterial, {
+                animKey,
+                trackSelectionEdge: false,
+              });
+              const wheelGeo = new THREE.CylinderGeometry(11, 11, 6, 14);
+              wheelGeo.rotateX(Math.PI / 2);
+              disposableGeometries.push(wheelGeo);
+              const wheelMesh = new THREE.Mesh(wheelGeo, materials.chromeRodMaterial);
+              wheelMesh.position.set(cx, -2, 0);
+              wingSlide.add(wheelMesh);
+
+              addBoxMesh(wingSlide, 46, 20, 18, cx, leafH + 4, 0, materials.darkSteelMaterial, {
+                animKey,
+                trackSelectionEdge: false,
+              });
+            }
+            if (hasSoftClose) {
+              addBoxMesh(
+                wingSlide,
+                145,
+                18,
+                18,
+                leafW * 0.5,
+                leafH + 5,
+                0,
+                materials.golaProfileMaterial,
+                { animKey, trackSelectionEdge: false }
+              );
+            }
+
             addBoxMesh(
               wingSlide,
               stileW,
@@ -2605,7 +3486,6 @@ export function buildAllCabinets3D(
               materials.aluminiumMaterial,
               { animKey, isFront: true }
             );
-            // Top & Bottom horizontal aluminium rails
             addBoxMesh(
               wingSlide,
               leafW - 2 * stileW,
@@ -2629,7 +3509,6 @@ export function buildAllCabinets3D(
               { animKey, isFront: true, trackSelectionEdge: false }
             );
 
-            // Horizontal muntin fields (bottom to top)
             const fillW = Math.max(80, leafW - 2 * stileW + 8);
             const muntinH = Math.max(8, sl.muntinGapMm || 10);
             const usableFillH = leafH - 58 - (fields.length - 1) * muntinH;
@@ -2660,7 +3539,6 @@ export function buildAllCabinets3D(
               curFieldY += fh;
 
               if (fIdx < fields.length - 1) {
-                // Horizontal aluminium muntin bar (szpros poziomy)
                 addBoxMesh(
                   wingSlide,
                   leafW - 2 * stileW + 4,
@@ -2683,7 +3561,6 @@ export function buildAllCabinets3D(
               `${mod.code}-SKR${dIdx + 1}`
             );
 
-            // Compute lateral slide target within physical track bounds [tCorp, W - tCorp - leafW]
             const minLeftX = tCorp;
             const maxLeftX = W - tCorp - leafW;
             let slideDeltaX = 0;
@@ -2692,9 +3569,10 @@ export function buildAllCabinets3D(
             } else if (dIdx === nDoors - 1) {
               slideDeltaX = -Math.min(baseLeftX - minLeftX, leafW - overlap);
             } else {
-              slideDeltaX = dIdx % 2 === 1
-                ? Math.min(maxLeftX - baseLeftX, (leafW - overlap) * 0.75)
-                : -Math.min(baseLeftX - minLeftX, (leafW - overlap) * 0.75);
+              slideDeltaX =
+                dIdx % 2 === 1
+                  ? Math.min(maxLeftX - baseLeftX, (leafW - overlap) * 0.75)
+                  : -Math.min(baseLeftX - minLeftX, (leafW - overlap) * 0.75);
             }
 
             animatedControllers.set(animKey, {

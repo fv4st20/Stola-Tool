@@ -3,20 +3,26 @@ import type {
   AtticSlopeSpec,
   BoardThicknessMm,
   CabinetModule,
+  CooktopKind,
+  CooktopMountMode,
   CorpusJoineryRules,
+  CountertopMaterialId,
   DecorId,
   DrawerConstructionKind,
   DrawerLayoutSpec,
+  DrawerRunnerBrand,
   EdgeThicknessMm,
   FillerAndTrimSpec,
   GapRules,
   GrainMode,
   HandleSystem,
+  KitchenCountertopConfig,
   ProjectCalculationResult,
   RoomFixture,
   SideSlopeMode,
   SlidingDoorFieldSpec,
   SlidingSystemSpec,
+  SlidingTrackBrand,
   StolarzProject,
   WardrobeSectionSpec,
 } from '../../types/domain';
@@ -35,8 +41,12 @@ import {
 import {
   BOARD_THICKNESS_OPTIONS,
   clampNum,
+  COOKTOP_KIND_META,
+  DEFAULT_COUNTERTOP_UI_CONFIG,
+  DRAWER_RUNNER_BRAND_META,
   EDGE_THICKNESS_OPTIONS,
   formatMm,
+  getWorkspaceCountertops,
   getWorkspaceDecors,
   GRAIN_MODE_LABELS,
   HANDLE_SYSTEM_LABELS,
@@ -44,6 +54,7 @@ import {
   resolveDecorUi,
   ROOM_FIXTURE_MAP,
   RUNNER_LENGTH_OPTIONS,
+  SLIDING_TRACK_BRAND_META,
 } from './workspaceConstants';
 
 export interface CabinetInspectorPanelProps {
@@ -53,6 +64,7 @@ export interface CabinetInspectorPanelProps {
   onUpdateModule: (id: string, patch: Partial<CabinetModule>) => void;
   onUpdateGlobalGaps: (patch: Partial<GapRules>) => void;
   onUpdateGlobalJoinery: (patch: Partial<CorpusJoineryRules>) => void;
+  onUpdateCountertopConfig?: (patch: Partial<KitchenCountertopConfig>) => void;
   selectedFixture?: RoomFixture | null;
   onUpdateFixture?: (id: string, patch: Partial<RoomFixture>) => void;
   onOpenViyarCatalogModal?: () => void;
@@ -61,18 +73,19 @@ export interface CabinetInspectorPanelProps {
 type InspectorTab = 'MODULE' | 'GLOBAL';
 
 function createDefaultSlope(mod: CabinetModule): AtticSlopeSpec {
+  const safeKnee = Math.min(1000, Math.max(200, mod.heightMm - 200));
   return {
     sideSlopeMode: 'LEFT',
-    leftKneeHeightMm: Math.min(950, Math.round(mod.heightMm * 0.42)),
-    leftSlopeRunMm: Math.min(1100, Math.round(mod.widthMm * 0.45)),
-    rightKneeHeightMm: Math.min(950, Math.round(mod.heightMm * 0.42)),
-    rightSlopeRunMm: Math.min(900, Math.round(mod.widthMm * 0.35)),
+    leftKneeHeightMm: safeKnee,
+    leftSlopeRunMm: Math.min(1600, Math.round(mod.widthMm * 0.5)),
+    rightKneeHeightMm: safeKnee,
+    rightSlopeRunMm: Math.min(1200, Math.round(mod.widthMm * 0.35)),
     corpusUnderSlopeMode: 'SLOPED_TOP',
     kneeZoneLowDrawersCount: 0,
-    kneeZoneHeightMm: 820,
+    kneeZoneHeightMm: 880,
     hasBackSlope: false,
-    backKneeHeightMm: Math.min(1100, Math.round(mod.heightMm * 0.48)),
-    topDepthMm: Math.max(200, Math.round(mod.depthMm * 0.45)),
+    backKneeHeightMm: safeKnee,
+    topDepthMm: Math.max(220, Math.round(mod.depthMm * 0.45)),
   };
 }
 
@@ -83,6 +96,9 @@ function createDefaultSliding(mod: CabinetModule): SlidingSystemSpec {
     trackHeightDeductionMm: 40,
     stileWidthDeductionMm: 36,
     muntinGapMm: 8,
+    systemBrand: 'STARKE_SLIM',
+    trackZoneDepthMm: 95,
+    softCloseDampers: true,
     fields: [
       { id: 'fld-1', heightRatio: 0.25, materialType: 'BOARD_18', decorId: mod.frontDecorId },
       { id: 'fld-2', heightRatio: 0.5, materialType: 'MIRROR_4', decorId: 'MIRROR_SILVER' },
@@ -100,6 +116,8 @@ function createDefaultDrawers(mod: CabinetModule): DrawerLayoutSpec {
     systemBottomDeductionMm: 75,
     systemBackDeductionMm: 87,
     continuousGrain: true,
+    runnerBrand: 'BLUM_MERIVOBOX',
+    autoFitRunnerLength: true,
   };
 }
 
@@ -156,6 +174,7 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
   onUpdateModule,
   onUpdateGlobalGaps,
   onUpdateGlobalJoinery,
+  onUpdateCountertopConfig,
   selectedFixture = null,
   onUpdateFixture,
   onOpenViyarCatalogModal,
@@ -618,6 +637,85 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                           )}
                       </div>
                     )}
+                    {warn.code === 'DRAWER_RUNNER_TOO_DEEP' && (
+                      <div style={{ display: 'flex', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-amber-outline"
+                          onClick={() => updateDrawers({ autoFitRunnerLength: true })}
+                        >
+                          Włącz automatyczny dobór długości prowadnicy NL
+                        </button>
+                      </div>
+                    )}
+                    {warn.code === 'SLIDING_DRAWER_DEAD_ZONE' && (
+                      <div style={{ display: 'flex', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-amber-outline"
+                          onClick={() => {
+                            const curSl =
+                              selectedModule.slidingSystem ?? createDefaultSliding(selectedModule);
+                            const nextDoorCount = curSl.doorCount < 3 ? 3 : curSl.doorCount;
+                            const secs = selectedModule.wardrobeSections ?? [];
+                            const nextSecs = secs.map((s, idx) =>
+                              idx > 0 && idx < secs.length - 1
+                                ? { ...s, internalDrawersCount: 0 }
+                                : s
+                            );
+                            updateMod({
+                              slidingSystem: { ...curSl, doorCount: nextDoorCount },
+                              ...(secs.length > 0 ? { wardrobeSections: nextSecs } : {}),
+                            });
+                          }}
+                        >
+                          Przenieś szuflady do skrajnych sekcji / ustaw 3 skrzydła
+                        </button>
+                      </div>
+                    )}
+                    {warn.code === 'SLIDING_DEPTH_TOO_SHALLOW' && (
+                      <div style={{ display: 'flex', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-amber-outline"
+                          onClick={() => updateMod({ depthMm: 650 })}
+                        >
+                          Zwiększ głębokość szafy do 650 mm
+                        </button>
+                      </div>
+                    )}
+                    {warn.code === 'FLUSH_COOKTOP_NEEDS_COMPACT_HPL' && (
+                      <div style={{ display: 'flex', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-amber-outline"
+                          onClick={() =>
+                            updateMod({
+                              cooktop: {
+                                kind: selectedModule.cooktop?.kind ?? 'INDUCTION_80',
+                                mountMode: 'SURFACE_OVERLAY',
+                              },
+                            })
+                          }
+                        >
+                          Zmień montaż płyty na nakładany
+                        </button>
+                        {onUpdateCountertopConfig && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-secondary"
+                            onClick={() =>
+                              onUpdateCountertopConfig({
+                                enabled: true,
+                                materialId: 'COMPACT_HPL_12_FENIX_BLACK',
+                              })
+                            }
+                          >
+                            Przełącz blat na Kompakt HPL 12 mm
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -709,10 +807,13 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                 </div>
 
                 {(selectedModule.kind === 'BASE_CORNER_L' ||
-                  selectedModule.kind === 'BASE_CORNER_BLIND') && (
+                  selectedModule.kind === 'BASE_CORNER_BLIND' ||
+                  selectedModule.kind === 'BASE_CORNER_MAGIC' ||
+                  selectedModule.kind === 'WALL_CORNER_L') && (
                   <div className="ws-field">
                     <label className="field-label">
-                      {selectedModule.kind === 'BASE_CORNER_L'
+                      {selectedModule.kind === 'BASE_CORNER_L' ||
+                      selectedModule.kind === 'WALL_CORNER_L'
                         ? 'Drugie ramię szafki narożnej L (mm)'
                         : 'Szerokość części ślepej / wejścia (mm)'}
                     </label>
@@ -723,7 +824,10 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                         max={1600}
                         step={10}
                         className="input input-num"
-                        value={selectedModule.secondaryWidthMm ?? 900}
+                        value={
+                          selectedModule.secondaryWidthMm ??
+                          (selectedModule.kind === 'WALL_CORNER_L' ? 600 : 900)
+                        }
                         onChange={(e) =>
                           updateMod({
                             secondaryWidthMm: clampNum(Number(e.target.value), 300, 1600),
@@ -788,17 +892,23 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                 <div className="ws-field">
                   <label className="field-label">Obrót modułu w rzucie (zabudowa L)</label>
                   <div className="tabs" style={{ width: '100%' }}>
-                    {([0, 90, -90] as Array<0 | 90 | -90>).map((deg) => (
+                    {(
+                      [
+                        { deg: 0, label: '0° (główna)' },
+                        { deg: 90, label: '90° (L-lewy)' },
+                        { deg: -90, label: '-90° (L-prawy)' },
+                      ] as Array<{ deg: 0 | 90 | -90; label: string }>
+                    ).map((opt) => (
                       <button
-                        key={deg}
+                        key={opt.deg}
                         type="button"
                         className={`tab tabular-nums ${
-                          selectedModule.rotationDeg === deg ? 'tab-active' : ''
+                          selectedModule.rotationDeg === opt.deg ? 'tab-active' : ''
                         }`}
-                        style={{ flex: 1 }}
-                        onClick={() => updateMod({ rotationDeg: deg })}
+                        style={{ flex: 1, padding: '0 4px', fontSize: '11px' }}
+                        onClick={() => updateMod({ rotationDeg: opt.deg })}
                       >
-                        {deg === 0 ? '0° (ściana główna)' : `${deg}° (bok L)`}
+                        {opt.label}
                       </button>
                     ))}
                   </div>
@@ -874,6 +984,52 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                   </div>
                 )}
 
+                {selectedModule.kind === 'WALL_HOOD_INSERT' && (
+                  <div className="ws-field">
+                    <label className="field-label">
+                      Podwyższenie wieńca dolnego pod okap wkład
+                    </label>
+                    <div className="ws-input-unit-wrap">
+                      <input
+                        type="number"
+                        min={0}
+                        max={220}
+                        step={5}
+                        className="input input-num"
+                        value={selectedModule.hoodElevationMm ?? 60}
+                        onChange={(e) =>
+                          updateMod({
+                            hoodElevationMm: clampNum(Number(e.target.value), 0, 220),
+                          })
+                        }
+                      />
+                      <span className="ws-input-unit">mm</span>
+                    </div>
+                  </div>
+                )}
+
+                {selectedModule.kind === 'WALL_VITRINE_GLASS' && (
+                  <div className="ws-field">
+                    <label className="field-label">Kolor ramki aluminiowej BelViso Glass</label>
+                    <select
+                      className="select"
+                      value={selectedModule.vitrineFrameColor ?? 'BLACK_ANODIZED'}
+                      onChange={(e) =>
+                        updateMod({
+                          vitrineFrameColor: e.target.value as
+                            | 'BLACK_ANODIZED'
+                            | 'CHAMPAGNE'
+                            | 'ALUMINIUM',
+                        })
+                      }
+                    >
+                      <option value="BLACK_ANODIZED">Czarna anoda szczotkowana</option>
+                      <option value="CHAMPAGNE">Szampańska anoda (Champagne)</option>
+                      <option value="ALUMINIUM">Srebrne aluminium naturalne</option>
+                    </select>
+                  </div>
+                )}
+
                 {selectedModule.kind === 'WARDROBE_HINGED' && (
                   <div className="ws-field">
                     <label className="field-label">Wysokość pawlacza górnego (0 = brak)</label>
@@ -895,6 +1051,194 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                   </div>
                 )}
               </CollapsibleSection>
+
+              {/* 1B. Płyta indukcyjna / gazowa i zlew w blacie (szafki dolne / wyspowe) */}
+              {selectedModule.zone === 'KITCHEN' &&
+                selectedModule.kind.startsWith('BASE_') &&
+                selectedModule.kind !== 'BASE_DISHWASHER' &&
+                selectedModule.kind !== 'BASE_CARGO' && (
+                  <CollapsibleSection
+                    title="Płyta grzewcza / indukcyjna i zlew w blacie"
+                    accent={
+                      Boolean(selectedModule.cooktop && selectedModule.cooktop.kind !== 'NONE') ||
+                      selectedModule.kind === 'BASE_SINK' ||
+                      selectedModule.kind === 'BASE_INDUCTION_DRAWERS'
+                    }
+                    defaultOpen={
+                      selectedModule.kind === 'BASE_INDUCTION_DRAWERS' ||
+                      selectedModule.kind === 'BASE_SINK' ||
+                      Boolean(selectedModule.cooktop && selectedModule.cooktop.kind !== 'NONE') ||
+                      Boolean(selectedModule.sinkCutout)
+                    }
+                    badge={
+                      selectedModule.cooktop && selectedModule.cooktop.kind !== 'NONE' ? (
+                        <span className="badge badge-amber">
+                          {COOKTOP_KIND_META[selectedModule.cooktop.kind].cutoutText}
+                        </span>
+                      ) : selectedModule.kind === 'BASE_SINK' ? (
+                        <span className="badge badge-amber">Zlew CNC</span>
+                      ) : undefined
+                    }
+                  >
+                    <div className="ws-field">
+                      <label className="field-label">Płyta grzewcza w blacie nad tą szafką</label>
+                      <select
+                        className="select"
+                        value={selectedModule.cooktop?.kind ?? 'NONE'}
+                        onChange={(e) => {
+                          const kind = e.target.value as CooktopKind;
+                          if (kind === 'NONE') {
+                            updateMod({ cooktop: undefined });
+                          } else {
+                            updateMod({
+                              cooktop: {
+                                kind,
+                                mountMode:
+                                  selectedModule.cooktop?.mountMode ?? 'SURFACE_OVERLAY',
+                              },
+                            });
+                          }
+                        }}
+                      >
+                        {(Object.keys(COOKTOP_KIND_META) as CooktopKind[]).map((ck) => (
+                          <option key={ck} value={ck}>
+                            {COOKTOP_KIND_META[ck].label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {selectedModule.cooktop && selectedModule.cooktop.kind !== 'NONE' && (
+                      <div className="ws-field">
+                        <label className="field-label">Sposób montażu płyty w blacie</label>
+                        <div className="tabs" style={{ width: '100%' }}>
+                          {(
+                            [
+                              { id: 'SURFACE_OVERLAY', label: 'Nakładana na blat' },
+                              { id: 'FLUSH_RECESSED', label: 'Zlicowana (Kompakt HPL 12)' },
+                            ] as Array<{ id: CooktopMountMode; label: string }>
+                          ).map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className={`tab ${
+                                selectedModule.cooktop?.mountMode === m.id ? 'tab-active' : ''
+                              }`}
+                              style={{ flex: 1 }}
+                              onClick={() =>
+                                updateMod({
+                                  cooktop: {
+                                    kind: selectedModule.cooktop!.kind,
+                                    mountMode: m.id,
+                                  },
+                                })
+                              }
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {(selectedModule.kind === 'BASE_SINK' || Boolean(selectedModule.sinkCutout)) && (
+                      <div
+                        style={{
+                          paddingTop: 'var(--space-2)',
+                          borderTop: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 'var(--space-2)',
+                        }}
+                      >
+                        <div className="ws-field">
+                          <label className="field-label">Montaż zlewozmywaka w blacie</label>
+                          <div className="tabs" style={{ width: '100%' }}>
+                            {(
+                              [
+                                { id: 'TOP_MOUNT', label: 'Nakładany od góry' },
+                                { id: 'UNDERMOUNT', label: 'Podwieszany CNC (HPL 12)' },
+                              ] as const
+                            ).map((sm) => (
+                              <button
+                                key={sm.id}
+                                type="button"
+                                className={`tab ${
+                                  (selectedModule.sinkCutout?.mountMode ?? 'TOP_MOUNT') === sm.id
+                                    ? 'tab-active'
+                                    : ''
+                                }`}
+                                style={{ flex: 1 }}
+                                onClick={() =>
+                                  updateMod({
+                                    sinkCutout: {
+                                      widthMm: selectedModule.sinkCutout?.widthMm ?? 540,
+                                      depthMm: selectedModule.sinkCutout?.depthMm ?? 440,
+                                      mountMode: sm.id,
+                                    },
+                                  })
+                                }
+                              >
+                                {sm.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="ws-grid-2">
+                          <div className="ws-field">
+                            <label className="field-label">Szer. wycięcia zlewu</label>
+                            <div className="ws-input-unit-wrap">
+                              <input
+                                type="number"
+                                min={300}
+                                max={1100}
+                                step={10}
+                                className="input input-num"
+                                value={selectedModule.sinkCutout?.widthMm ?? 540}
+                                onChange={(e) =>
+                                  updateMod({
+                                    sinkCutout: {
+                                      widthMm: clampNum(Number(e.target.value), 300, 1100),
+                                      depthMm: selectedModule.sinkCutout?.depthMm ?? 440,
+                                      mountMode:
+                                        selectedModule.sinkCutout?.mountMode ?? 'TOP_MOUNT',
+                                    },
+                                  })
+                                }
+                              />
+                              <span className="ws-input-unit">mm</span>
+                            </div>
+                          </div>
+                          <div className="ws-field">
+                            <label className="field-label">Głęb. wycięcia zlewu</label>
+                            <div className="ws-input-unit-wrap">
+                              <input
+                                type="number"
+                                min={300}
+                                max={560}
+                                step={10}
+                                className="input input-num"
+                                value={selectedModule.sinkCutout?.depthMm ?? 440}
+                                onChange={(e) =>
+                                  updateMod({
+                                    sinkCutout: {
+                                      widthMm: selectedModule.sinkCutout?.widthMm ?? 540,
+                                      depthMm: clampNum(Number(e.target.value), 300, 560),
+                                      mountMode:
+                                        selectedModule.sinkCutout?.mountMode ?? 'TOP_MOUNT',
+                                    },
+                                  })
+                                }
+                              />
+                              <span className="ws-input-unit">mm</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </CollapsibleSection>
+                )}
 
               {/* 2. Fronts, Hinges, Handleless & Decors */}
               <CollapsibleSection title="2. Fronty, zawiasy, Gola i dekory">
@@ -1480,6 +1824,67 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
 
                     return (
                       <>
+                        {/* V3: Sliding System Brand, Track Zone Setback & Soft-Close */}
+                        <div className="ws-field">
+                          <label className="field-label">System i mechanizmy przesuwne (Viyar.pl)</label>
+                          <select
+                            className="select"
+                            value={sl.systemBrand ?? 'STARKE_SLIM'}
+                            onChange={(e) => {
+                              const brand = e.target.value as SlidingTrackBrand;
+                              const meta = SLIDING_TRACK_BRAND_META[brand];
+                              updateSliding({
+                                systemBrand: brand,
+                                trackZoneDepthMm: meta.defaultTrackZoneDepthMm,
+                              });
+                            }}
+                          >
+                            {(Object.keys(SLIDING_TRACK_BRAND_META) as SlidingTrackBrand[]).map(
+                              (brand) => (
+                                <option key={brand} value={brand}>
+                                  {SLIDING_TRACK_BRAND_META[brand].label}
+                                </option>
+                              )
+                            )}
+                          </select>
+                          <span style={{ fontSize: '10.5px', color: 'var(--ink-muted)', marginTop: 3 }}>
+                            {SLIDING_TRACK_BRAND_META[sl.systemBrand ?? 'STARKE_SLIM'].hint}
+                          </span>
+                        </div>
+
+                        <div className="ws-grid-2" style={{ alignItems: 'end' }}>
+                          <div className="ws-field">
+                            <label className="field-label">Cofnięcie wnętrza pod tor</label>
+                            <div className="ws-input-unit-wrap">
+                              <input
+                                type="number"
+                                min={0}
+                                max={140}
+                                step={5}
+                                className="input input-num"
+                                value={sl.trackZoneDepthMm ?? 95}
+                                onChange={(e) =>
+                                  updateSliding({
+                                    trackZoneDepthMm: clampNum(Number(e.target.value), 0, 140),
+                                  })
+                                }
+                              />
+                              <span className="ws-input-unit">mm</span>
+                            </div>
+                          </div>
+
+                          <label className="ws-check-row" style={{ height: 28 }}>
+                            <input
+                              type="checkbox"
+                              checked={sl.softCloseDampers !== false}
+                              onChange={(e) =>
+                                updateSliding({ softCloseDampers: e.target.checked })
+                              }
+                            />
+                            <span>Amortyzatory domyku</span>
+                          </label>
+                        </div>
+
                         <div
                           style={{
                             display: 'flex',
@@ -1792,13 +2197,14 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                 </CollapsibleSection>
               )}
 
-              {/* 5. Dedicated Drawers Editor (System 16mm vs Wooden Box) */}
+              {/* 5. Dedicated Drawers Editor (Viyar.pl Runners: Blum / Hettich / Muller) */}
               {(selectedModule.kind === 'BASE_DRAWERS' ||
+                selectedModule.kind === 'BASE_INDUCTION_DRAWERS' ||
                 selectedModule.kind === 'BASE_OVEN' ||
                 selectedModule.kind === 'TALL_OVEN_MICRO' ||
                 Boolean(selectedModule.drawers)) && (
                 <CollapsibleSection
-                  title="5. Szuflady i prowadnice"
+                  title="5. Szuflady i prowadnice (Viyar.pl)"
                   badge={
                     selectedModule.drawers ? (
                       <span className="badge tabular-nums">{selectedModule.drawers.count} szt.</span>
@@ -1811,9 +2217,52 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
                     const hasCustom = Boolean(
                       dr.customHeightsRatioOrMm && dr.customHeightsRatioOrMm.length > 0
                     );
+                    const activeBrand: DrawerRunnerBrand = dr.runnerBrand ?? 'BLUM_MERIVOBOX';
 
                     return (
                       <>
+                        <div className="ws-field">
+                          <label className="field-label">System prowadnic i boków szuflad</label>
+                          <select
+                            className="select"
+                            value={activeBrand}
+                            onChange={(e) => {
+                              const brand = e.target.value as DrawerRunnerBrand;
+                              const meta = DRAWER_RUNNER_BRAND_META[brand];
+                              updateDrawers({
+                                runnerBrand: brand,
+                                construction: meta.construction,
+                                systemBottomDeductionMm: meta.bottomDeductionMm,
+                                systemBackDeductionMm: meta.backDeductionMm,
+                              });
+                            }}
+                          >
+                            {(Object.keys(DRAWER_RUNNER_BRAND_META) as DrawerRunnerBrand[]).map(
+                              (brand) => (
+                                <option key={brand} value={brand}>
+                                  {DRAWER_RUNNER_BRAND_META[brand].label}
+                                </option>
+                              )
+                            )}
+                          </select>
+                          <span style={{ fontSize: '10.5px', color: 'var(--ink-muted)', marginTop: 3 }}>
+                            {DRAWER_RUNNER_BRAND_META[activeBrand].hint}
+                          </span>
+                        </div>
+
+                        <label className="ws-check-row">
+                          <input
+                            type="checkbox"
+                            checked={dr.autoFitRunnerLength !== false}
+                            onChange={(e) =>
+                              updateDrawers({ autoFitRunnerLength: e.target.checked })
+                            }
+                          />
+                          <span>
+                            Automatyczny dobór długości prowadnicy NL do głębokości szafki (i skosu)
+                          </span>
+                        </label>
+
                         <div className="ws-grid-2">
                           <div className="ws-field">
                             <label className="field-label">Liczba szuflad (1–5)</label>
@@ -2547,10 +2996,212 @@ export const CabinetInspectorPanel: React.FC<CabinetInspectorPanelProps> = ({
       )}
 
       {/* ====================================================================
-         TAB 2: GLOBAL PROJECT SETTINGS (GAPS & CORPUS JOINERY)
+         TAB 2: GLOBAL PROJECT SETTINGS (COUNTERTOP, GAPS & CORPUS JOINERY)
          ==================================================================== */}
       {activeTab === 'GLOBAL' && (
         <div className="ws-inspector-scroll">
+          {/* V3: Kitchen Countertop HPL & ViyarPro Corner Joint Cutting (#65 + #67) */}
+          {(() => {
+            const ctCatalog = getWorkspaceCountertops();
+            const ctCfg: KitchenCountertopConfig = {
+              ...DEFAULT_COUNTERTOP_UI_CONFIG,
+              ...(project.countertopConfig ?? {}),
+            };
+            const activeCtSpec =
+              ctCatalog.find((c) => c.id === ctCfg.materialId) ?? ctCatalog[0];
+            const insetMm = ctCfg.eurojointInsetMm ?? 10;
+            const jointDir = ctCfg.jointDirection ?? 'MAIN_THROUGH';
+
+            const updateCt = (patch: Partial<KitchenCountertopConfig>) => {
+              onUpdateCountertopConfig?.(patch);
+            };
+
+            return (
+              <CollapsibleSection
+                title="Blat kuchenny projektu (ViyarPro HPL)"
+                accent
+                badge={
+                  <span className="badge badge-amber tabular-nums">
+                    {activeCtSpec ? `${activeCtSpec.thicknessMm} mm` : '38 mm'}
+                  </span>
+                }
+              >
+                <label className="ws-check-row">
+                  <input
+                    type="checkbox"
+                    checked={ctCfg.enabled}
+                    onChange={(e) => updateCt({ enabled: e.target.checked })}
+                  />
+                  <span>Włącz generowanie odcinków blatu HPL i wycięć CNC w rozkroju</span>
+                </label>
+
+                {ctCfg.enabled && (
+                  <>
+                    <div className="ws-field">
+                      <label className="field-label">Dekor i grubość blatu (Viyar.pl)</label>
+                      <div className="ws-decor-picker">
+                        <span
+                          className="ws-decor-swatch-lg"
+                          style={{ backgroundColor: activeCtSpec?.hexColor ?? '#9E7147' }}
+                        />
+                        <select
+                          className="select"
+                          value={ctCfg.materialId}
+                          onChange={(e) =>
+                            updateCt({ materialId: e.target.value as CountertopMaterialId })
+                          }
+                        >
+                          {ctCatalog.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} [{c.viyarArticleCode}]
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {activeCtSpec && (
+                        <span style={{ fontSize: '10.5px', color: 'var(--ink-muted)', marginTop: 3 }}>
+                          Sztanga {activeCtSpec.slabLengthMm}×{activeCtSpec.slabDepthMm}×
+                          {activeCtSpec.thicknessMm} mm ·{' '}
+                          {activeCtSpec.isCompactHpl
+                            ? 'Kompakt HPL 12 mm (śruby K-TOP gł. 8 mm, możliwa indukcja zlicowana)'
+                            : 'Postforming HPL 38 mm (śruby ściągające L=150 gł. 22 mm)'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="ws-grid-2">
+                      <div className="ws-field">
+                        <label className="field-label">Nawis przedni blatu</label>
+                        <div className="ws-input-unit-wrap">
+                          <input
+                            type="number"
+                            min={0}
+                            max={80}
+                            step={5}
+                            className="input input-num"
+                            value={ctCfg.frontOverhangMm}
+                            onChange={(e) =>
+                              updateCt({
+                                frontOverhangMm: clampNum(Number(e.target.value), 0, 80),
+                              })
+                            }
+                          />
+                          <span className="ws-input-unit">mm</span>
+                        </div>
+                      </div>
+                      <div className="ws-field">
+                        <label className="field-label">Nawis wyspowy / barowy</label>
+                        <div className="ws-input-unit-wrap">
+                          <input
+                            type="number"
+                            min={0}
+                            max={450}
+                            step={10}
+                            className="input input-num"
+                            value={ctCfg.islandBarOverhangMm}
+                            onChange={(e) =>
+                              updateCt({
+                                islandBarOverhangMm: clampNum(Number(e.target.value), 0, 450),
+                              })
+                            }
+                          />
+                          <span className="ws-input-unit">mm</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* V3 #67: Countertop Joint Cutting in ViyarPro */}
+                    <div className="ws-field">
+                      <label className="field-label">Docięcie łączenia blatu (ViyarPro)</label>
+                      <div className="tabs" style={{ width: '100%' }}>
+                        <button
+                          type="button"
+                          className={`tab ${
+                            ctCfg.cornerJointMode === 'EUROJOINT_CNC' ? 'tab-active' : ''
+                          }`}
+                          style={{ flex: 1, fontSize: '10.5px', padding: '0 4px' }}
+                          onClick={() => updateCt({ cornerJointMode: 'EUROJOINT_CNC' })}
+                          title="Frezowany zamek Eurozłącze CNC (blat wchodzący wydłużony o głębokość zamka)"
+                        >
+                          Eurozłącze (+{insetMm})
+                        </button>
+                        <button
+                          type="button"
+                          className={`tab ${
+                            ctCfg.cornerJointMode === 'MITER_45_CNC' ? 'tab-active' : ''
+                          }`}
+                          style={{ flex: 1, fontSize: '10.5px', padding: '0 4px' }}
+                          onClick={() => updateCt({ cornerJointMode: 'MITER_45_CNC' })}
+                          title="Zacięcie narożne 45° CNC na obu blatach ze śrubami od spodu"
+                        >
+                          Zacięcie 45° CNC
+                        </button>
+                        <button
+                          type="button"
+                          className={`tab ${
+                            ctCfg.cornerJointMode === 'STRAIGHT_PROFILE' ? 'tab-active' : ''
+                          }`}
+                          style={{ flex: 1, fontSize: '10.5px', padding: '0 4px' }}
+                          onClick={() => updateCt({ cornerJointMode: 'STRAIGHT_PROFILE' })}
+                          title="Cięcie proste na listwę łączącą aluminiową"
+                        >
+                          Proste + listwa
+                        </button>
+                      </div>
+                    </div>
+
+                    {ctCfg.cornerJointMode === 'EUROJOINT_CNC' && (
+                      <div className="ws-field">
+                        <label className="field-label">
+                          Głębokość zamka postformingu [mm] (naddatek blatu wchodzącego)
+                        </label>
+                        <div className="tabs" style={{ width: '100%' }}>
+                          {[5, 10, 23].map((val) => (
+                            <button
+                              key={val}
+                              type="button"
+                              className={`tab tabular-nums ${
+                                insetMm === val ? 'tab-active' : ''
+                              }`}
+                              style={{ flex: 1 }}
+                              onClick={() => updateCt({ eurojointInsetMm: val })}
+                            >
+                              {val} mm{val === 10 ? ' (std.)' : ''}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {ctCfg.cornerJointMode !== 'MITER_45_CNC' && (
+                      <div className="ws-field">
+                        <label className="field-label">Blat przelotowy w narożniku L</label>
+                        <div className="tabs" style={{ width: '100%' }}>
+                          <button
+                            type="button"
+                            className={`tab ${jointDir === 'MAIN_THROUGH' ? 'tab-active' : ''}`}
+                            style={{ flex: 1 }}
+                            onClick={() => updateCt({ jointDirection: 'MAIN_THROUGH' })}
+                          >
+                            Ściana główna (0°)
+                          </button>
+                          <button
+                            type="button"
+                            className={`tab ${jointDir === 'SIDE_THROUGH' ? 'tab-active' : ''}`}
+                            style={{ flex: 1 }}
+                            onClick={() => updateCt({ jointDirection: 'SIDE_THROUGH' })}
+                          >
+                            Ramię boczne L (90°)
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </CollapsibleSection>
+            );
+          })()}
+
           <CollapsibleSection title="Globalne luzy i szczeliny między frontami" accent>
             <div className="ws-grid-2">
               <div className="ws-field">

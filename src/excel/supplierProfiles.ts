@@ -3,6 +3,7 @@ import type {
   CutlistPart,
   EdgeThicknessMm,
   GrainMode,
+  HardwareItem,
   HingeDrillingSpec,
   PartCategory,
 } from '../types/domain';
@@ -25,6 +26,7 @@ export const WORKBOOK_SHEET_NAMES = {
   CORPUS_DRAWERS: 'Korpusy i Szuflady',
   BACKS_HDF: 'Plecy HDF',
   SLOPES_SLIDING: 'Skosy i Przesuwne',
+  COUNTERTOPS_CNC: 'Blaty i Wycięcia CNC',
   SUPPLIER_EROZRYS: 'Hurtownia e-Rozrys',
   PROJECT_DATA: 'Dane Projektu',
 } as const;
@@ -35,6 +37,7 @@ export const ORDERED_WORKBOOK_SHEETS: readonly string[] = [
   WORKBOOK_SHEET_NAMES.CORPUS_DRAWERS,
   WORKBOOK_SHEET_NAMES.BACKS_HDF,
   WORKBOOK_SHEET_NAMES.SLOPES_SLIDING,
+  WORKBOOK_SHEET_NAMES.COUNTERTOPS_CNC,
   WORKBOOK_SHEET_NAMES.SUPPLIER_EROZRYS,
   WORKBOOK_SHEET_NAMES.PROJECT_DATA,
 ];
@@ -55,11 +58,11 @@ export const SUPPLIER_PROFILES: readonly SupplierProfileMeta[] = [
   {
     id: 'FULL_WORKBOOK',
     label: 'Pełny skoroszyt zamówienia (.xlsx)',
-    shortLabel: 'Skoroszyt 7-arkuszowy (.xlsx)',
+    shortLabel: 'Skoroszyt 8-arkuszowy (.xlsx)',
     extension: '.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     description:
-      'Kompletne zestawienie warsztatowe i hurtowniane (7 arkuszy: podsumowanie płyt i okuć, fronty, korpusy, HDF, skosy i przesuwne, e-Rozrys oraz pełny zapis projektu 3D).',
+      'Kompletne zestawienie warsztatowe i hurtowniane (8 arkuszy: podsumowanie płyt i okuć, fronty, korpusy, HDF, skosy i przesuwne, blaty HPL i wycięcia CNC, e-Rozrys oraz pełny zapis projektu 3D).',
   },
   {
     id: 'EROZRYS_CSV',
@@ -195,12 +198,12 @@ export function formatPartCategoryPl(category: PartCategory): string {
       return 'Wypełnienia przesuwne';
     case 'GLASS_MIRROR':
       return 'Lustro / szkło';
+    case 'COUNTERTOP':
+      return 'Blaty kuchenne HPL';
   }
 }
 
-export function formatHardwareCategoryPl(
-  category: 'HINGE' | 'DRAWER_RUNNER' | 'FLAP_LIFT' | 'SLIDING_TRACK' | 'PROFILE_GOLA' | 'ACCESSORY'
-): string {
+export function formatHardwareCategoryPl(category: HardwareItem['category']): string {
   switch (category) {
     case 'HINGE':
       return 'Zawiasy Ø35';
@@ -212,6 +215,10 @@ export function formatHardwareCategoryPl(
       return 'Systemy przesuwne';
     case 'PROFILE_GOLA':
       return 'Profile bezuchwytowe Gola';
+    case 'CARGO_BASKET':
+      return 'Kosze Cargo i sortowniki';
+    case 'COUNTERTOP_JOINT':
+      return 'Złącza blatów i obróbka CNC';
     case 'ACCESSORY':
       return 'Akcesoria montażowe';
   }
@@ -259,8 +266,20 @@ export function buildWorkshopNotes(part: CutlistPart): string {
         ? 'Frez BelViso J-Pull'
         : part.frontMillingProfile === 'BELVISO_SHAKER_FRAME'
           ? 'Frez BelViso Ramiak/Shaker'
-          : 'Frez BelViso Mikro-ramka';
+          : part.frontMillingProfile === 'BELVISO_FLUTED_LAMELLA'
+            ? 'Frez BelViso Ryflowany lamelowy'
+            : part.frontMillingProfile === 'BELVISO_VENETO_VENEER'
+              ? 'BelViso Fornir Veneto'
+              : part.frontMillingProfile === 'BELVISO_ALU_GLASS_FRAME'
+                ? 'BelViso Glass ramka aluminiowa'
+                : 'Frez BelViso Mikro-ramka';
     segments.push(millingName);
+  }
+  if (part.countertopCutouts && part.countertopCutouts.length > 0) {
+    const cutoutNames = part.countertopCutouts
+      .map((c) => `${c.label} (${roundMm(c.cutoutWidthMm)}×${roundMm(c.cutoutDepthMm)} mm)`)
+      .join(', ');
+    segments.push(`Wycięcia CNC: ${cutoutNames}`);
   }
   if (part.groove) {
     segments.push(

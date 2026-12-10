@@ -13,6 +13,7 @@ import {
   generateProjectWorkbookBuffer,
   generateViyarMaterialCsvFiles,
   generateViyarProjectXml,
+  getExcelExportPreview,
   parseProjectOrRawSheetFromBuffer,
   VIYAR_CSV_HEADERS,
   WORKBOOK_SHEET_NAMES,
@@ -562,6 +563,393 @@ describe('V2 ViyarPro (.project XML / CSV / R12 DXF) & V2 XLSX Round-Trip Suite'
       expect(reimported.project.fixtures).toHaveLength(2);
       expect(reimported.project.customDecors?.[0].viyarArticleCode).toBe('98451');
       expect(reimported.project.floorPlan?.atticLines?.line1HeightMm).toBe(1400);
+    }
+  });
+
+  it('generates V3 countertop CNC .dxf R12 (CUTOUT_AGD + flush step + stepped Eurojoint J-notch + 45° miter + K-TOP 8 mm vs L150 22 mm) and XML operations', () => {
+    const { project, calculation } = createV2ViyarFixture();
+
+    const hpl38ThroughSlab: CutlistPart = {
+      id: 'part-blat-38-main',
+      symbol: 'BLAT-1',
+      moduleId: 'mod-v2-1',
+      moduleCode: 'BLAT-GŁ',
+      moduleName: 'Blat kuchenny ciąg główny',
+      partName: 'Blat HPL 38 mm Egger Dąb Halifax',
+      category: 'COUNTERTOP',
+      decorId: 'EGGER_HPL_38_OAK_HALIFAX',
+      materialName: 'Egger HPL 38 mm Dąb Halifax',
+      thicknessMm: 36,
+      lengthFinishedMm: 2730,
+      widthFinishedMm: 600,
+      lengthCutMm: 2730,
+      widthCutMm: 600,
+      quantity: 1,
+      grainMode: 'LENGTH',
+      edgeD1Mm: 0,
+      edgeD2Mm: 0,
+      edgeS1Mm: 2,
+      edgeS2Mm: 0,
+      areaFinishedM2: (2730 * 600) / 1e6,
+      edgeTapeLinearMeters: 0.65,
+      viyarArticleCode: 'BLAT-EGG-H1180-38',
+      sheetSizeLabel: '4100×600',
+      countertopCutouts: [
+        {
+          id: 'cut-ind-80',
+          kind: 'COOKTOP',
+          label: 'Indukcja 80 (nakładana)',
+          moduleCode: 'K-IND1',
+          centerXMm: 1200,
+          centerZMm: 300,
+          cutoutWidthMm: 750,
+          cutoutDepthMm: 490,
+        },
+        {
+          id: 'ej-female-1',
+          kind: 'EUROJOINT',
+          label: 'Zamek Eurozłącze narożnik L',
+          moduleCode: 'BLAT-GŁ',
+          centerXMm: 2430,
+          centerZMm: 300,
+          cutoutWidthMm: 600,
+          cutoutDepthMm: 10,
+          jointRole: 'FEMALE_POCKET',
+          connectorBoltDepthMm: 22,
+        },
+      ],
+      notes: 'Eurozłącze CNC +10 mm',
+    };
+
+    const compact12MiterSlab: CutlistPart = {
+      ...hpl38ThroughSlab,
+      id: 'part-blat-12-miter',
+      symbol: 'BLAT-2',
+      partName: 'Blat Kompakt HPL 12 mm Fenix Czarny (półwysep 45°)',
+      decorId: 'COMPACT_HPL_12_FENIX_BLACK',
+      materialName: 'Kompakt HPL 12 mm Fenix Czarny',
+      thicknessMm: 12,
+      lengthFinishedMm: 2200,
+      widthFinishedMm: 650,
+      lengthCutMm: 2200,
+      widthCutMm: 650,
+      viyarArticleCode: 'BLAT-CMP-FENIX12-BLK',
+      sheetSizeLabel: '4100×650',
+      countertopCutouts: [
+        {
+          id: 'cut-ind-90-flush',
+          kind: 'COOKTOP',
+          label: 'Indukcja 90 z wyciągiem (zlicowana)',
+          moduleCode: 'K-WYS1',
+          centerXMm: 1000,
+          centerZMm: 325,
+          cutoutWidthMm: 860,
+          cutoutDepthMm: 490,
+          flushStepMm: 2,
+        },
+        {
+          id: 'ej-miter-45-r',
+          kind: 'EUROJOINT',
+          label: 'Zacięcie 45° CNC narożne',
+          moduleCode: 'BLAT-2',
+          centerXMm: 1875,
+          centerZMm: 325,
+          cutoutWidthMm: 650,
+          cutoutDepthMm: 650,
+          jointRole: 'MITER_45_RIGHT',
+          connectorBoltDepthMm: 8,
+        },
+      ],
+      notes: 'Złącza K-TOP 12 mm',
+    };
+
+    // 1. Weryfikacja 2D blueprintu oraz .dxf dla blatu 38 mm z zamkiem J-notch (FEMALE_POCKET) + indukcja
+    const bp38 = computePart2DCncBlueprint(hpl38ThroughSlab, 'CUT');
+    expect(bp38.isHorizontalSlab).toBe(true);
+    expect(bp38.agdCutouts).toHaveLength(1);
+    expect(bp38.eurojointFeatures).toHaveLength(1);
+    expect(bp38.eurojointFeatures[0].connectorBoltDepthMm).toBe(22);
+    // Kontur ma wcięcie J-notch na przedniej krawędzi (więcej niż 4 wierzchołki prostokąta)
+    expect(bp38.contourVertices.length).toBeGreaterThan(4);
+
+    const dxf38 = generatePartDxfR12(hpl38ThroughSlab);
+    expect(dxf38).toContain('AC1009');
+    expect(dxf38).toContain('8\r\nCUTOUT_AGD');
+    expect(dxf38).toContain('8\r\nEUROJOINT_CNC');
+    expect(dxf38).toContain('FEMALE_POCKET H=22mm L150');
+
+    // 2. Weryfikacja blatu Kompakt HPL 12 mm: zlicowana indukcja (flushStepMm=2) + prawdziwy ukos 45° + gniazda K-TOP h=8 mm
+    const bp12 = computePart2DCncBlueprint(compact12MiterSlab, 'CUT');
+    expect(bp12.contourVertices).toHaveLength(4);
+    // Prawy dolny róg skrócony o głębokość 650 mm -> 2200 - 650 = 1550 mm (dokładnie 45°)
+    expect(bp12.contourVertices[1]).toEqual({ x: 1550, y: 0 });
+    expect(bp12.agdCutouts[0].flushStepVertices).toBeDefined();
+    expect(bp12.eurojointFeatures[0].boltCircles[0].depthMm).toBe(8);
+    expect(bp12.eurojointFeatures[0].boltCircles[0].radiusMm).toBe(12.5);
+
+    const dxf12 = generatePartDxfR12(compact12MiterSlab);
+    expect(dxf12).toContain('MITER_45_RIGHT H=8mm K-TOP');
+
+    // 3. Sprawdzenie że generateAllNonRectAndMilledDxfs uwzględnia oba blaty CNC
+    const allDxfs = generateAllNonRectAndMilledDxfs({
+      ...calculation,
+      parts: [hpl38ThroughSlab, compact12MiterSlab],
+    });
+    expect(allDxfs).toHaveLength(2);
+    expect(allDxfs[0].hasCountertopCnc).toBe(true);
+    expect(allDxfs[1].hasCountertopCnc).toBe(true);
+
+    // 4. Sprawdzenie .project XML dla wycięć i Eurozłącza / Miter 45° / K-TOP 8 mm
+    const xml = generateViyarProjectXml(
+      project,
+      { ...calculation, parts: [hpl38ThroughSlab, compact12MiterSlab] },
+      { dimensionMode: 'CUT' }
+    );
+    expect(xml).toContain('type="cutout" subtype="cooktop"');
+    expect(xml).toContain('flushStep="2"');
+    expect(xml).toContain('type="eurojoint" subtype="female_pocket"');
+    expect(xml).toContain('boltDepth="22"');
+    expect(xml).toContain('type="eurojoint" subtype="miter_45_right"');
+    expect(xml).toContain('boltDepth="8" connector="ITALIANA_FERRAMENTA_K_TOP_12MM"');
+    expect(xml).toContain('type="cornerOperation" subtype="cut" corner="2" x="650" y="650" angle="45"');
+  });
+
+  it('applies BelViso PVC Foil (0 mm edge deduction, finished size) vs Natural Veneer (veneer band + grain=1) rules in ViyarPro XML and CSV', () => {
+    const { project, calculation } = createV2ViyarFixture();
+
+    const pvcFlutedFront: CutlistPart = {
+      id: 'p-pvc-fluted',
+      symbol: 'K-FL1-F1',
+      moduleId: 'mod-v2-1',
+      moduleCode: 'K-FL1',
+      moduleName: 'Szafka z frontem ryflowanym BelViso',
+      partName: 'Front ryflowany BelViso PVC Dąb',
+      category: 'FRONT',
+      decorId: 'VIYAR_BELVISO_PVC_FLUTED_OAK',
+      materialName: 'BelViso PVC Folia Ryflowany Dąb',
+      thicknessMm: 19,
+      lengthFinishedMm: 716,
+      widthFinishedMm: 596,
+      lengthCutMm: 712, // celowo różne, aby sprawdzić że PVC zawsze wymusza wymiar gotowy!
+      widthCutMm: 592,
+      quantity: 1,
+      grainMode: 'LENGTH',
+      edgeD1Mm: 2,
+      edgeD2Mm: 2,
+      edgeS1Mm: 2,
+      edgeS2Mm: 2,
+      areaFinishedM2: (716 * 596) / 1e6,
+      edgeTapeLinearMeters: 0,
+      frontMillingProfile: 'BELVISO_FLUTED_LAMELLA',
+      notes: '',
+    };
+
+    const veneerFront: CutlistPart = {
+      id: 'p-veneer-oak',
+      symbol: 'K-VN1-F1',
+      moduleId: 'mod-v2-1',
+      moduleCode: 'K-VN1',
+      moduleName: 'Szafka w fornirze naturalnym',
+      partName: 'Front fornirowany Dąb Naturalny',
+      category: 'FRONT',
+      decorId: 'VIYAR_BELVISO_VENEER_OAK_NAT',
+      materialName: 'BelViso Fornir Dąb Naturalny',
+      thicknessMm: 19,
+      lengthFinishedMm: 716,
+      widthFinishedMm: 596,
+      lengthCutMm: 714,
+      widthCutMm: 594,
+      quantity: 1,
+      grainMode: 'NONE', // nawet przy NONE fornir wymusza grain="1"
+      edgeD1Mm: 1,
+      edgeD2Mm: 1,
+      edgeS1Mm: 1,
+      edgeS2Mm: 1,
+      areaFinishedM2: (716 * 596) / 1e6,
+      edgeTapeLinearMeters: 2.65,
+      viyarEdgeCode: 'VEN-EDGE-OAK22',
+      frontMillingProfile: 'BELVISO_VENETO_VENEER',
+      notes: '',
+    };
+
+    const xml = generateViyarProjectXml(
+      project,
+      { ...calculation, parts: [pvcFlutedFront, veneerFront] },
+      { dimensionMode: 'CUT' }
+    );
+
+    // PVC Folia: wymiar gotowy (716 x 596), zero obrzeży, notatka BelViso PVC Folia (na gotowo) + BELVISO_FLUTED_LAMELLA
+    expect(xml).toContain('barcode="K-FL1-F1" amount="1" width="716" height="596"');
+    expect(xml).toContain('BelViso PVC Folia (na gotowo)');
+    expect(xml).toContain('BELVISO_FLUTED_LAMELLA');
+    expect(xml).toContain('<edges left="0" top="0" right="0" bottom="0" />');
+
+    // Fornir naturalny: obrzeże fornirowe VEN-EDGE-OAK22 i wymuszone grain="1"
+    expect(xml).toContain('type="band" article="VEN-EDGE-OAK22" name="Obrzeże fornirowe');
+    expect(xml).toContain('barcode="K-VN1-F1" amount="1" width="714" height="594" multiplicity="1" grain="1"');
+
+    // DXF ryflowanego frontu zawiera linie na warstwie MILLING_FRONT
+    const flutedDxf = generatePartDxfR12(pvcFlutedFront);
+    expect(flutedDxf).toContain('8\r\nMILLING_FRONT');
+
+    // CSV ViyarPro zawiera oba materiały i poprawne wymiary gotowe dla PVC
+    const csvs = generateViyarMaterialCsvFiles(
+      project,
+      { ...calculation, parts: [pvcFlutedFront, veneerFront] },
+      { dimensionMode: 'CUT' }
+    );
+    expect(csvs).toHaveLength(2);
+    const pvcCsv = csvs.find((c) => c.viyarCode === 'BV-PVC-FLUTED-OAK')!;
+    expect(pvcCsv.csvContent).toContain('716;596;1;0;0;0;0;TAK');
+  });
+
+  it('exports 8-sheet V3 .xlsx with Blaty i Wycięcia CNC sheet and losslessly round-trips V3 countertopConfig, cooktops, runnerBrand, systemBrand, and 100 cm kneeWallOverrideMm', async () => {
+    const { project, calculation } = createV2ViyarFixture();
+
+    const v3Project: StolarzProject = {
+      ...project,
+      kitchenCountertopThicknessMm: 12,
+      countertopConfig: {
+        enabled: true,
+        materialId: 'COMPACT_HPL_12_FENIX_BLACK',
+        frontOverhangMm: 20,
+        islandBarOverhangMm: 250,
+        cornerJointMode: 'EUROJOINT_CNC',
+        eurojointInsetMm: 10,
+        jointDirection: 'MAIN_THROUGH',
+      },
+      floorPlan: project.floorPlan
+        ? {
+            ...project.floorPlan,
+            atticLines: {
+              ...project.floorPlan.atticLines!,
+              line1DistanceFromWallMm: 400,
+              line2DistanceFromWallMm: 1200,
+              kneeWallOverrideMm: 1000,
+            },
+          }
+        : null,
+      modules: [
+        {
+          ...project.modules[0],
+          kind: 'BASE_INDUCTION_DRAWERS',
+          cooktop: { kind: 'INDUCTION_80', mountMode: 'FLUSH_RECESSED' },
+          drawers: {
+            count: 3,
+            construction: 'SYSTEM_16MM',
+            nominalRunnerLengthMm: 500,
+            systemBottomDeductionMm: 75,
+            systemBackDeductionMm: 87,
+            continuousGrain: true,
+            runnerBrand: 'BLUM_MERIVOBOX',
+            autoFitRunnerLength: true,
+          },
+        },
+        {
+          ...project.modules[0],
+          id: 'mod-v3-slide',
+          code: 'S-STK1',
+          name: 'Szafa Starke Slim',
+          zone: 'WARDROBE',
+          kind: 'WARDROBE_SLIDING',
+          widthMm: 2000,
+          heightMm: 2500,
+          depthMm: 650,
+          slidingSystem: {
+            doorCount: 3,
+            handleOverlapWidthMm: 28,
+            trackHeightDeductionMm: 40,
+            stileWidthDeductionMm: 36,
+            muntinGapMm: 8,
+            systemBrand: 'STARKE_SLIM',
+            trackZoneDepthMm: 95,
+            softCloseDampers: true,
+            fields: [
+              { id: 'sf1', heightRatio: 1, materialType: 'BOARD_18', decorId: 'VIYAR_BELVISO_VENEER_OAK_NAT' },
+            ],
+          },
+        },
+      ],
+    };
+
+    const countertopPart: CutlistPart = {
+      id: 'p-ct-1',
+      symbol: 'BLAT-V3-1',
+      moduleId: 'mod-v2-1',
+      moduleCode: 'BLAT-1',
+      moduleName: 'Blat kompaktowy Fenix',
+      partName: 'Blat Kompakt HPL 12 mm',
+      category: 'COUNTERTOP',
+      decorId: 'COMPACT_HPL_12_FENIX_BLACK',
+      materialName: 'Kompakt HPL 12 mm Fenix Czarny',
+      thicknessMm: 12,
+      lengthFinishedMm: 2400,
+      widthFinishedMm: 650,
+      lengthCutMm: 2400,
+      widthCutMm: 650,
+      quantity: 1,
+      grainMode: 'NONE',
+      edgeD1Mm: 0,
+      edgeD2Mm: 0,
+      edgeS1Mm: 0,
+      edgeS2Mm: 0,
+      areaFinishedM2: (2400 * 650) / 1e6,
+      edgeTapeLinearMeters: 0,
+      viyarArticleCode: 'BLAT-CMP-FENIX12-BLK',
+      countertopCutouts: [
+        {
+          id: 'c-ind-1',
+          kind: 'COOKTOP',
+          label: 'Indukcja 80 zlicowana',
+          moduleCode: 'K-D1',
+          centerXMm: 1100,
+          centerZMm: 325,
+          cutoutWidthMm: 750,
+          cutoutDepthMm: 490,
+          flushStepMm: 2,
+        },
+      ],
+      notes: '',
+    };
+
+    const v3Calc: ProjectCalculationResult = {
+      ...calculation,
+      parts: [...calculation.parts, countertopPart],
+    };
+
+    const preview = getExcelExportPreview(v3Project, v3Calc);
+    expect(preview.sheets).toHaveLength(8);
+    expect(preview.sheets[5].sheetName).toBe(WORKBOOK_SHEET_NAMES.COUNTERTOPS_CNC);
+    expect(preview.sheets[5].rowCount).toBe(1);
+
+    const xlsxBytes = await generateProjectWorkbookBuffer(v3Project, v3Calc);
+    const wb = new ExcelJSRuntime.Workbook();
+    await wb.xlsx.load(
+      xlsxBytes.buffer.slice(
+        xlsxBytes.byteOffset,
+        xlsxBytes.byteOffset + xlsxBytes.byteLength
+      ) as unknown as ExcelJSTypes.Buffer
+    );
+
+    const ctSheet = wb.getWorksheet(WORKBOOK_SHEET_NAMES.COUNTERTOPS_CNC)!;
+    expect(ctSheet).toBeDefined();
+    expect(ctSheet.getRow(5).getCell(2).value).toBe('BLAT-V3-1');
+    expect(ctSheet.getRow(5).getCell(6).value).toBe('BLAT-CMP-FENIX12-BLK');
+    expect(ctSheet.getRow(9).getCell(5).value).toBe('Opis / Urządzenie');
+    expect(ctSheet.getRow(10).getCell(5).value).toBe('Indukcja 80 zlicowana');
+    expect(ctSheet.getRow(10).getCell(9).value).toBe(750);
+
+    const reimported = await parseProjectOrRawSheetFromBuffer(xlsxBytes, 'Projekt_V3_RoundTrip.xlsx');
+    expect(reimported.kind).toBe('FULL_PROJECT');
+    if (reimported.kind === 'FULL_PROJECT') {
+      expect(reimported.project).toEqual(v3Project);
+      expect(reimported.project.countertopConfig?.materialId).toBe('COMPACT_HPL_12_FENIX_BLACK');
+      expect(reimported.project.countertopConfig?.eurojointInsetMm).toBe(10);
+      expect(reimported.project.modules[0].cooktop?.mountMode).toBe('FLUSH_RECESSED');
+      expect(reimported.project.modules[0].drawers?.runnerBrand).toBe('BLUM_MERIVOBOX');
+      expect(reimported.project.modules[1].slidingSystem?.systemBrand).toBe('STARKE_SLIM');
+      expect(reimported.project.modules[1].slidingSystem?.trackZoneDepthMm).toBe(95);
+      expect(reimported.project.floorPlan?.atticLines?.kneeWallOverrideMm).toBe(1000);
     }
   });
 });

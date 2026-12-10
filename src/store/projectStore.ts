@@ -4,19 +4,35 @@ import type {
   BoardThicknessMm,
   CabinetModule,
   CorpusJoineryRules,
+  CountertopMaterialId,
   DecorId,
   EdgeThicknessMm,
   FloorPlanConfig,
   GapRules,
+  KitchenCountertopConfig,
   MaterialDecorSpec,
   RoomFixture,
   StolarzProject,
 } from '../types/domain';
 import { buildSampleProjectById } from '../presets/sampleProjects';
 
-const STORAGE_KEY = 'stolarz_cad_active_project_v2';
+const STORAGE_KEY = 'stolarz_cad_active_project_v3';
 const CUSTOM_VIYAR_DECORS_KEY = 'stolarzcad:custom-viyar-decors:v1';
 const MAX_HISTORY_STEPS = 50;
+
+const FALLBACK_COUNTERTOP_CONFIG: KitchenCountertopConfig = {
+  enabled: true,
+  materialId: 'EGGER_HPL_38_OAK_HALIFAX',
+  frontOverhangMm: 35,
+  islandBarOverhangMm: 220,
+  cornerJointMode: 'EUROJOINT_CNC',
+  eurojointInsetMm: 10,
+  jointDirection: 'MAIN_THROUGH',
+};
+
+function resolveCountertopThicknessFromMaterialId(materialId: CountertopMaterialId): 12 | 38 {
+  return materialId.startsWith('COMPACT_HPL_12') ? 12 : 38;
+}
 
 export type ViyarDecorAssignTarget =
   | 'MODULE_FRONT'
@@ -105,7 +121,13 @@ function computeSlopeFromBlueprintLines(
   const h1 = lines.line1HeightMm;
   const h2 = Math.max(h1 + 50, lines.line2HeightMm);
   const slope = (h2 - h1) / (d2 - d1);
-  const kneeWallHeightMm = Math.round(Math.max(300, Math.min(ceilingHeightMm - 200, h1 - slope * d1)));
+  const solvedKnee =
+    lines.kneeWallOverrideMm !== undefined && Number.isFinite(lines.kneeWallOverrideMm)
+      ? lines.kneeWallOverrideMm
+      : h1 - slope * d1;
+  const kneeWallHeightMm = Math.round(
+    Math.max(300, Math.min(ceilingHeightMm - 200, solvedKnee))
+  );
   const slopeRunMm = Math.round(Math.max(300, (ceilingHeightMm - kneeWallHeightMm) / slope));
   return { kneeWallHeightMm, slopeRunMm };
 }
@@ -140,10 +162,10 @@ function loadInitialProject(): StolarzProject {
         }
       }
     } catch {
-      // Fall back to default house preset
+      // Fall back to default V3 house preset
     }
   }
-  const initial = buildSampleProjectById('dom-parter-kuchnia-agd');
+  const initial = buildSampleProjectById('dom-parter-kuchnia-l-cargo');
   initial.customDecors = mergeCustomDecors(storedCustomDecors, initial.customDecors);
   return initial;
 }
@@ -303,6 +325,32 @@ export function useProjectStore() {
         ...prev,
         ...patch,
       }));
+    },
+    [commitProject]
+  );
+
+  const updateCountertopConfig = useCallback(
+    (patch: Partial<KitchenCountertopConfig>) => {
+      commitProject((prev) => {
+        const currentConfig: KitchenCountertopConfig = {
+          ...FALLBACK_COUNTERTOP_CONFIG,
+          ...(prev.countertopConfig ?? {}),
+        };
+        const nextConfig: KitchenCountertopConfig = {
+          ...currentConfig,
+          ...patch,
+        };
+        const nextThickness =
+          patch.materialId !== undefined
+            ? resolveCountertopThicknessFromMaterialId(patch.materialId)
+            : prev.kitchenCountertopThicknessMm;
+
+        return {
+          ...prev,
+          countertopConfig: nextConfig,
+          kitchenCountertopThicknessMm: nextThickness,
+        };
+      });
     },
     [commitProject]
   );
@@ -485,7 +533,7 @@ export function useProjectStore() {
     [commitProject]
   );
 
-  // V2 Fixtures (AGD / RTV / Windows / Doors / Obstacles)
+  // V2/V3 Fixtures (AGD / RTV / Windows / Doors / Obstacles)
   const addFixture = useCallback(
     (newFixture: RoomFixture) => {
       commitProject((prev) => ({
@@ -617,7 +665,7 @@ export function useProjectStore() {
     }
   }, [commitProject, notify, selectedFixtureId, selectedModuleId]);
 
-  // V2 Floor Plan Calibration & Attic Line Slope Solver Application
+  // Floor Plan Calibration & Attic Line Slope Solver Application (R24 1000 mm knee wall)
   const applyFloorPlan = useCallback(
     (payload: ApplyFloorPlanPayload) => {
       const {
@@ -694,7 +742,7 @@ export function useProjectStore() {
     [commitProject, notify]
   );
 
-  // V2 Custom Viyar.pl Decors & One-Click Assignment
+  // Custom Viyar.pl Decors & One-Click Assignment
   const addCustomDecor = useCallback(
     (decor: MaterialDecorSpec) => {
       const normalized: MaterialDecorSpec = {
@@ -858,6 +906,7 @@ export function useProjectStore() {
     loadPreset,
     replaceProject,
     updateProjectMeta,
+    updateCountertopConfig,
     updateGlobalGaps,
     updateGlobalJoinery,
     addModule,

@@ -313,6 +313,59 @@ export const ModuleSchematicThumb: React.FC<{ kind: ModuleKind; size?: number }>
           <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
         </svg>
       );
+    case 'BASE_CARGO':
+      return (
+        <svg {...p}>
+          <rect x="7.5" y="4" width="9" height="14" rx="1" />
+          <path d="M9.5 7.5h5M9.5 11h5M9.5 14.5h5" />
+          <path d="M8.5 18v2h7v-2" />
+        </svg>
+      );
+    case 'BASE_INDUCTION_DRAWERS':
+      return (
+        <svg {...p}>
+          <path d="M3 4h18" strokeWidth="2" />
+          <circle cx="8" cy="2.4" r="0.9" />
+          <circle cx="12" cy="2.4" r="0.9" />
+          <circle cx="16" cy="2.4" r="0.9" />
+          <rect x="4" y="5" width="16" height="13" rx="1" />
+          <path d="M4 8h16M4 13h16M10 10.5h4M10 15.5h4M6 18v2h12v-2" />
+        </svg>
+      );
+    case 'BASE_CORNER_MAGIC':
+      return (
+        <svg {...p}>
+          <rect x="3" y="5" width="18" height="13" rx="1" />
+          <path d="M11.5 5v13" />
+          <rect x="5" y="8" width="5" height="3.5" rx="0.7" />
+          <rect x="13" y="11" width="5.5" height="4" rx="0.7" />
+          <path d="M10 9.8h4.5v1.2" strokeOpacity="0.6" />
+        </svg>
+      );
+    case 'BASE_WASTE_SORTER':
+      return (
+        <svg {...p}>
+          <rect x="4.5" y="4" width="15" height="14" rx="1" />
+          <path d="M9.5 6.2h5M7 9.5h4.2l-.5 6.5H7.5L7 9.5zM12.8 9.5H17l-.5 6.5h-3.2l-.5-6.5z" />
+          <path d="M6 18v2h12v-2" />
+        </svg>
+      );
+    case 'BASE_OPEN_WINE':
+      return (
+        <svg {...p}>
+          <rect x="6" y="4" width="12" height="14" rx="1" />
+          <path d="M6 8.6h12M6 13.2h12M12 4v14" strokeOpacity="0.7" />
+          <path d="M7.5 18v2h9v-2" />
+        </svg>
+      );
+    case 'BASE_ISLAND':
+      return (
+        <svg {...p}>
+          <path d="M2 4.2h20" strokeWidth="2.2" />
+          <rect x="4" y="5.5" width="16" height="12.5" rx="1" />
+          <path d="M12 5.5V18M6 18v2h12v-2" />
+        </svg>
+      );
     case 'WALL_DOORS':
       return (
         <svg {...p}>
@@ -334,6 +387,58 @@ export const ModuleSchematicThumb: React.FC<{ kind: ModuleKind; size?: number }>
           <rect x="3.5" y="4.5" width="17" height="12" rx="1" />
           <path d="M3.5 10.5h17M9.5 14h5" />
           <path d="M19 6l2 2-2 2" strokeOpacity="0.6" />
+        </svg>
+      );
+    case 'WALL_CARGO':
+      return (
+        <svg {...p}>
+          <rect x="7.5" y="3.5" width="9" height="13.5" rx="1" />
+          <path d="M9.5 7h5M9.5 10.5h5M9.5 14h5" />
+        </svg>
+      );
+    case 'WALL_HOOD_INSERT':
+      return (
+        <svg {...p}>
+          <rect x="4" y="3.5" width="16" height="12.5" rx="1" />
+          <path d="M10 3.5V2h4v1.5M6 16l-1.5 2.5h15L18 16M12 3.5V14" />
+        </svg>
+      );
+    case 'WALL_DISH_DRYER':
+      return (
+        <svg {...p}>
+          <rect x="4" y="3.5" width="16" height="13" rx="1" />
+          <path d="M6.5 8.5h11M6.5 13h11" />
+          <path d="M8 6.5v2M10.5 6.5v2M13 6.5v2M15.5 6.5v2M8 11v2M11 11v2M14 11v2" />
+        </svg>
+      );
+    case 'WALL_CORNER_L':
+      return (
+        <svg {...p}>
+          <path d="M4 3.5h16v7.5h-8.5v7.5H4V3.5z" />
+          <path d="M11.5 11L4 3.5" strokeOpacity="0.45" />
+        </svg>
+      );
+    case 'WALL_CORNER_DIAG45':
+      return (
+        <svg {...p}>
+          <path d="M4 4h11l5 5v11H9l-5-5V4z" />
+          <path d="M9 20l11-11" />
+        </svg>
+      );
+    case 'WALL_VITRINE_GLASS':
+      return (
+        <svg {...p}>
+          <rect x="4.5" y="3" width="15" height="15" rx="1" />
+          <rect x="6.5" y="5" width="11" height="11" rx="0.5" strokeOpacity="0.65" />
+          <path d="M8.5 9.5l3-3M9 12.5l5.5-5.5" strokeOpacity="0.55" />
+        </svg>
+      );
+    case 'WALL_MEZZANINE':
+      return (
+        <svg {...p}>
+          <path d="M2.5 3h19" strokeOpacity="0.45" />
+          <rect x="4" y="5" width="16" height="7.5" rx="1" />
+          <path d="M9.5 10.2h5" />
         </svg>
       );
     case 'TALL_FRIDGE':

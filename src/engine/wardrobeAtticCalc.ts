@@ -27,21 +27,25 @@ import {
   round1,
 } from './partBuilder';
 import {
+  calculateSlidingSystemGeometry,
+  checkSlidingDrawerDeadZone,
+  computeSlidingTrackZoneDepthMm,
+  DEFAULT_SLIDING_SYSTEM,
   generateSlidingDoorsPartsAndHardware,
-  SLIDING_TRACK_DEPTH_RESERVE_MM,
+  MIN_SLIDING_WARDROBE_DEPTH_MM,
 } from './slidingDoorCalc';
 
 export const DEFAULT_ATTIC_SLOPE: AtticSlopeSpec = {
   sideSlopeMode: 'LEFT',
-  leftKneeHeightMm: 950,
-  leftSlopeRunMm: 1100,
-  rightKneeHeightMm: 950,
-  rightSlopeRunMm: 900,
+  leftKneeHeightMm: 1000,
+  leftSlopeRunMm: 1480,
+  rightKneeHeightMm: 1000,
+  rightSlopeRunMm: 1480,
   corpusUnderSlopeMode: 'SLOPED_TOP',
   kneeZoneLowDrawersCount: 0,
-  kneeZoneHeightMm: 850,
+  kneeZoneHeightMm: 880,
   hasBackSlope: false,
-  backKneeHeightMm: 1100,
+  backKneeHeightMm: 1000,
   topDepthMm: 260,
 };
 
@@ -410,7 +414,7 @@ function populateSectionInterior(params: {
       ) -
         frontSetbackMm -
         backDed -
-        20
+        10
     );
 
     if (spacerSidesCount > 0 && spacerWidth > 0) {
@@ -523,7 +527,7 @@ function populateSectionInterior(params: {
         quantity: shelfCount,
         edgeD1Mm: edge,
         notes:
-          frontSetbackMm >= SLIDING_TRACK_DEPTH_RESERVE_MM
+          frontSetbackMm > SHELF_FRONT_SETBACK_MM
             ? `Cofnięcie -${frontSetbackMm} mm pod tor jezdny drzwi przesuwnych`
             : `Cofnięcie od frontu -${frontSetbackMm} mm`,
       });
@@ -607,6 +611,21 @@ function calculateStandardWardrobe(
   const isBottomThrough = joinery.assemblyMode === 'BOTTOM_THROUGH';
   const sideH = isBottomThrough ? bodyH - T : bodyH;
   const hdfGroove = buildBackHdfGrooveSpec(joinery);
+
+  // V3 Sliding wardrobe depth safety check (`SLIDING_DEPTH_TOO_SHALLOW`)
+  const slidingTrackZoneMm = isSliding
+    ? computeSlidingTrackZoneDepthMm(module.slidingSystem)
+    : 0;
+  if (isSliding && D < MIN_SLIDING_WARDROBE_DEPTH_MM) {
+    addWarning(acc, module, {
+      severity: 'ERROR',
+      code: 'SLIDING_DEPTH_TOO_SHALLOW',
+      title: `Za płytka szafa przesuwna ${module.code} (${D} mm < 450 mm)`,
+      message: `Szafa przesuwna ma głębokość całkowitą ${D} mm. Po odjęciu strefy toru (${slidingTrackZoneMm} mm) głębokość użytkowa wnętrza wynosi zaledwie ${Math.max(0, D - slidingTrackZoneMm)} mm.`,
+      recommendation:
+        'Zwiększ głębokość szafy do min. 600–650 mm (lub zastosuj nakładany system Hettich TopLine L zajmujący 18 mm).',
+    });
+  }
 
   // 1. Outer Sides, Bottom, Top
   addPart(acc, {
@@ -704,12 +723,12 @@ function calculateStandardWardrobe(
   const resolvedSections = resolveWardrobeSections(module, netSectionsW);
 
   const frontSetback = isSliding
-    ? SLIDING_TRACK_DEPTH_RESERVE_MM
+    ? slidingTrackZoneMm
     : SHELF_FRONT_SETBACK_MM;
   const dividerHeight = Math.max(200, mainBodyH - 2 * T + (hasTopLoft ? T : 0));
   const dividerDepth = Math.max(
     120,
-    D - (isSliding ? SLIDING_TRACK_DEPTH_RESERVE_MM : 10) - backDed
+    D - (isSliding ? slidingTrackZoneMm : 10) - backDed
   );
 
   if (dividerCount > 0) {
@@ -725,7 +744,7 @@ function calculateStandardWardrobe(
       quantity: dividerCount,
       edgeD1Mm: edge,
       notes: isSliding
-        ? `Cofnięcie -${SLIDING_TRACK_DEPTH_RESERVE_MM} mm od czoła pod tor jezdny drzwi przesuwnych`
+        ? `Cofnięcie -${slidingTrackZoneMm} mm od czoła pod tor jezdny drzwi przesuwnych`
         : 'Przegroda pionowa między sekcjami szafy',
     });
 
@@ -746,7 +765,52 @@ function calculateStandardWardrobe(
   }
 
   const doorCount = Math.max(1, Math.min(6, module.doorCount || 2));
+  const slidingGeomForDeadZone = isSliding
+    ? calculateSlidingSystemGeometry(
+        innerW,
+        Math.max(300, bodyH - 2 * T),
+        module.slidingSystem ?? DEFAULT_SLIDING_SYSTEM,
+        module.frontDecorId
+      )
+    : null;
+
+  let sectionCursorMm = 0;
   resolvedSections.forEach((sec, idx) => {
+    const secStartMm = sectionCursorMm;
+    const secEndMm = secStartMm + sec.widthMm;
+    sectionCursorMm = secEndMm + T;
+
+    // Mathematical 2-track dead-zone check for internal drawers in WARDROBE_SLIDING
+    if (
+      isSliding &&
+      slidingGeomForDeadZone &&
+      sec.spec.internalDrawersCount > 0
+    ) {
+      const deadZone = checkSlidingDrawerDeadZone({
+        openingWidthMm: slidingGeomForDeadZone.openingWidthMm,
+        doorCount: slidingGeomForDeadZone.doorCount,
+        leafOuterWidthMm: slidingGeomForDeadZone.leafOuterWidthMm,
+        sectionStartMm: secStartMm,
+        sectionEndMm: secEndMm,
+        spacerWidthMm: Math.max(0, sec.spec.hingeSpacerWidthMm ?? 0),
+        sectionIndex: idx,
+        totalSections: resolvedSections.length,
+      });
+
+      if (deadZone.isBlocked) {
+        addWarning(acc, module, {
+          severity: 'ERROR',
+          code: 'SLIDING_DRAWER_DEAD_ZONE',
+          title: `Strefa martwa drzwi przesuwnych blokuje szuflady w sekcji ${idx + 1} (${module.code})`,
+          message: `Szuflady wewnętrzne w sekcji ${idx + 1} (${deadZone.drawerSpanStartMm}..${deadZone.drawerSpanEndMm} mm) nie mogą się wysunąć przy ${slidingGeomForDeadZone.doorCount} skrzydłach o szer. ${slidingGeomForDeadZone.leafOuterWidthMm} mm (brakuje ${deadZone.requiredClearanceDeltaMm} mm prześwitu; maks. czyste okno otwarcia: ${deadZone.maxClearWindowWidthMm} mm).`,
+          recommendation:
+            resolvedSections.length >= 3 && slidingGeomForDeadZone.doorCount === 2
+              ? 'Przenieś szuflady ze strefy środkowej do sekcji skrajnej albo zmień liczbę skrzydeł przesuwnych na 3.'
+              : 'Dodaj/poszerz listwę dystansową boczną (min. 25–30 mm), zmniejsz szerokość sekcji lub dopasuj podział sekcji do liczby skrzydeł.',
+        });
+      }
+    }
+
     const hingesOnBothSides =
       !isSliding &&
       doorCount >= 2 &&
@@ -1220,8 +1284,11 @@ function calculateAtticSlopedWardrobe(
   // 4. Internal Vertical Dividers & Section Interiors
   const useSlidingInTallZone =
     Boolean(module.slidingSystem) && flatPeakW >= 800;
+  const tallSlidingZoneDepth = useSlidingInTallZone
+    ? computeSlidingTrackZoneDepthMm(module.slidingSystem)
+    : 0;
   const frontSetback = useSlidingInTallZone
-    ? SLIDING_TRACK_DEPTH_RESERVE_MM
+    ? tallSlidingZoneDepth
     : SHELF_FRONT_SETBACK_MM;
 
   let secStartX = T;
@@ -1258,14 +1325,14 @@ function calculateAtticSlopedWardrobe(
         yBottomFromFloorMm: yFloorTopOfPlinth + T,
         yTopFromFloorMm: divRoofY - T,
         totalHeightMm: H,
-        maxDepthMm: D - (useSlidingInTallZone ? SLIDING_TRACK_DEPTH_RESERVE_MM : 10),
+        maxDepthMm: D - (useSlidingInTallZone ? tallSlidingZoneDepth : 10),
         slope,
       });
 
       const divDepth = round1(
         Math.max(
           120,
-          D - (useSlidingInTallZone ? SLIDING_TRACK_DEPTH_RESERVE_MM : 10) - backDed
+          D - (useSlidingInTallZone ? tallSlidingZoneDepth : 10) - backDed
         )
       );
 

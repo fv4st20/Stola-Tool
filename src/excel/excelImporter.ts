@@ -8,6 +8,7 @@ import type {
   GapRules,
   GrainMode,
   HandleSystem,
+  KitchenCountertopConfig,
   MaterialDecorSpec,
   ModuleKind,
   RoomFixture,
@@ -68,14 +69,27 @@ export interface ModuleKindOptionMeta {
 export const MODULE_KIND_LABELS_PL: readonly ModuleKindOptionMeta[] = [
   { kind: 'BASE_DOORS', zone: 'KITCHEN', labelPl: 'Szafka dolna drzwiowa' },
   { kind: 'BASE_DRAWERS', zone: 'KITCHEN', labelPl: 'Szafka dolna z szufladami' },
+  { kind: 'BASE_INDUCTION_DRAWERS', zone: 'KITCHEN', labelPl: 'Szafka dolna pod płytę indukcyjną' },
   { kind: 'BASE_SINK', zone: 'KITCHEN', labelPl: 'Szafka dolna pod zlew' },
   { kind: 'BASE_DISHWASHER', zone: 'KITCHEN', labelPl: 'Front zmywarki w zabudowie' },
   { kind: 'BASE_OVEN', zone: 'KITCHEN', labelPl: 'Szafka dolna pod piekarnik' },
+  { kind: 'BASE_CARGO', zone: 'KITCHEN', labelPl: 'Szafka dolna Cargo wysuwne' },
   { kind: 'BASE_CORNER_BLIND', zone: 'KITCHEN', labelPl: 'Szafka dolna narożna prosta (ślepa)' },
   { kind: 'BASE_CORNER_L', zone: 'KITCHEN', labelPl: 'Szafka dolna narożna L' },
+  { kind: 'BASE_CORNER_MAGIC', zone: 'KITCHEN', labelPl: 'Szafka dolna narożna Magic Corner' },
+  { kind: 'BASE_WASTE_SORTER', zone: 'KITCHEN', labelPl: 'Szafka dolna z sortownikiem śmieci' },
+  { kind: 'BASE_OPEN_WINE', zone: 'KITCHEN', labelPl: 'Regał dolny otwarty / butelczarka' },
+  { kind: 'BASE_ISLAND', zone: 'KITCHEN', labelPl: 'Moduł wyspowy / półwyspowy' },
   { kind: 'WALL_DOORS', zone: 'KITCHEN', labelPl: 'Szafka górna wisząca drzwiowa' },
   { kind: 'WALL_FLAP_SINGLE', zone: 'KITCHEN', labelPl: 'Szafka górna z klapą pojedynczą (HK)' },
   { kind: 'WALL_FLAP_BIFOLD', zone: 'KITCHEN', labelPl: 'Szafka górna z klapą łamaną (HF)' },
+  { kind: 'WALL_CARGO', zone: 'KITCHEN', labelPl: 'Szafka górna Cargo' },
+  { kind: 'WALL_HOOD_INSERT', zone: 'KITCHEN', labelPl: 'Szafka górna pod okap (wkład)' },
+  { kind: 'WALL_DISH_DRYER', zone: 'KITCHEN', labelPl: 'Szafka górna z ociekarką do naczyń' },
+  { kind: 'WALL_CORNER_L', zone: 'KITCHEN', labelPl: 'Szafka górna narożna L' },
+  { kind: 'WALL_CORNER_DIAG45', zone: 'KITCHEN', labelPl: 'Szafka górna narożna ukośna 45°' },
+  { kind: 'WALL_VITRINE_GLASS', zone: 'KITCHEN', labelPl: 'Witryna górna przeszklona BelViso Glass' },
+  { kind: 'WALL_MEZZANINE', zone: 'KITCHEN', labelPl: 'Antresola górna głęboka pod sufit' },
   { kind: 'TALL_FRIDGE', zone: 'KITCHEN', labelPl: 'Słupek wysoki pod lodówkę' },
   { kind: 'TALL_OVEN_MICRO', zone: 'KITCHEN', labelPl: 'Słupek wysoki piekarnik + mikrofala' },
   { kind: 'TALL_PANTRY', zone: 'KITCHEN', labelPl: 'Słupek wysoki spiżarniany / cargo' },
@@ -109,6 +123,17 @@ const VALID_DECORS = new Set<DecorId>([
   'VIYAR_BELVISO_JPULL_CASHMERE',
   'VIYAR_BELVISO_FRAME_ANTHRACITE',
   'VIYAR_FENIX_NTM_BLACK',
+  'VIYAR_BELVISO_PVC_SERICA_CASHMERE',
+  'VIYAR_BELVISO_PVC_SERICA_SAGE',
+  'VIYAR_BELVISO_PVC_OAK_CRAFT',
+  'VIYAR_BELVISO_PVC_FLUTED_OAK',
+  'VIYAR_BELVISO_PVC_FLUTED_CASHMERE',
+  'VIYAR_BELVISO_VENEER_OAK_NAT',
+  'VIYAR_BELVISO_VENEER_WALNUT_AMER',
+  'VIYAR_BELVISO_VENEER_ALPI_SMOKED',
+  'VIYAR_CLEAF_SHERWOOD_OAK',
+  'VIYAR_CLEAF_PENELOPE_LINEN',
+  'VIYAR_BELVISO_GLASS_GRAPHITE',
 ]);
 
 const WOOD_GRAIN_DECORS = new Set<DecorId>([
@@ -119,6 +144,12 @@ const WOOD_GRAIN_DECORS = new Set<DecorId>([
   'VIYAR_EGGER_H3303_ST10',
   'VIYAR_KRONO_5527_SN',
   'VIYAR_KRONO_K003_PW',
+  'VIYAR_BELVISO_PVC_OAK_CRAFT',
+  'VIYAR_BELVISO_PVC_FLUTED_OAK',
+  'VIYAR_BELVISO_VENEER_OAK_NAT',
+  'VIYAR_BELVISO_VENEER_WALNUT_AMER',
+  'VIYAR_BELVISO_VENEER_ALPI_SMOKED',
+  'VIYAR_CLEAF_SHERWOOD_OAK',
 ]);
 
 export async function parseProjectOrRawSheetFromBuffer(
@@ -299,6 +330,17 @@ export function validateStolarzProjectPayload(raw: unknown): StolarzProject | nu
     globalJoinery: raw.globalJoinery as unknown as CorpusJoineryRules,
     modules: validatedModules,
   };
+
+  if (
+    'countertopConfig' in raw &&
+    raw.countertopConfig !== undefined &&
+    isPlainObject(raw.countertopConfig) &&
+    typeof raw.countertopConfig.enabled === 'boolean' &&
+    typeof raw.countertopConfig.materialId === 'string'
+  ) {
+    resultProject.countertopConfig =
+      raw.countertopConfig as unknown as KitchenCountertopConfig;
+  }
 
   if (Array.isArray(raw.fixtures)) {
     const validatedFixtures: RoomFixture[] = [];
@@ -972,7 +1014,7 @@ function createImportedCabinetModule(params: {
     mod.fridgeBottomFrontHeightMm = 716;
   }
 
-  if (kind === 'BASE_DRAWERS') {
+  if (kind === 'BASE_DRAWERS' || kind === 'BASE_INDUCTION_DRAWERS') {
     mod.drawers = {
       count: 3,
       construction: 'SYSTEM_16MM',
@@ -980,7 +1022,24 @@ function createImportedCabinetModule(params: {
       systemBottomDeductionMm: 75,
       systemBackDeductionMm: 87,
       continuousGrain: WOOD_GRAIN_DECORS.has(frontDecorId),
+      runnerBrand: 'BLUM_MERIVOBOX',
+      autoFitRunnerLength: true,
     };
+  }
+  if (kind === 'BASE_INDUCTION_DRAWERS') {
+    mod.cooktop = {
+      kind: widthMm >= 800 ? 'INDUCTION_80' : 'INDUCTION_60',
+      mountMode: 'SURFACE_OVERLAY',
+    };
+  }
+  if (kind === 'WALL_HOOD_INSERT') {
+    mod.hoodElevationMm = 60;
+  }
+  if (kind === 'WALL_VITRINE_GLASS') {
+    mod.vitrineFrameColor = 'BLACK_ANODIZED';
+  }
+  if (kind === 'WALL_CORNER_L') {
+    mod.secondaryWidthMm = Math.max(600, widthMm);
   }
 
   if (kind === 'WARDROBE_SLIDING') {
@@ -991,6 +1050,9 @@ function createImportedCabinetModule(params: {
       trackHeightDeductionMm: 40,
       stileWidthDeductionMm: 36,
       muntinGapMm: 8,
+      systemBrand: 'STARKE_SLIM',
+      trackZoneDepthMm: 95,
+      softCloseDampers: true,
       fields: [
         { id: `${id}-f1`, heightRatio: 0.25, materialType: 'BOARD_18', decorId: frontDecorId },
         { id: `${id}-f2`, heightRatio: 0.5, materialType: 'MIRROR_4', decorId: 'MIRROR_SILVER' },
@@ -1002,15 +1064,15 @@ function createImportedCabinetModule(params: {
   if (kind === 'WARDROBE_ATTIC_SLOPED') {
     mod.atticSlope = {
       sideSlopeMode: 'LEFT',
-      leftKneeHeightMm: Math.min(1100, Math.round(heightMm * 0.42)),
+      leftKneeHeightMm: 1000,
       leftSlopeRunMm: Math.round(widthMm * 0.45),
       rightKneeHeightMm: heightMm,
       rightSlopeRunMm: 0,
       corpusUnderSlopeMode: 'SLOPED_TOP',
       kneeZoneLowDrawersCount: 0,
-      kneeZoneHeightMm: 850,
+      kneeZoneHeightMm: 880,
       hasBackSlope: false,
-      backKneeHeightMm: heightMm,
+      backKneeHeightMm: 1000,
       topDepthMm: depthMm,
     };
   }
@@ -1053,14 +1115,30 @@ function resolveModuleKindFromHints(
   if (/szafa|wnek|garderob|pawlacz/.test(combined)) return 'WARDROBE_HINGED';
 
   if (/zmywar|zw\b/.test(combined)) return 'BASE_DISHWASHER';
+  if (/indukc|plyta grzew/.test(combined)) return 'BASE_INDUCTION_DRAWERS';
+  if (/sortown|smiec|kosz/.test(combined)) return 'BASE_WASTE_SORTER';
+  if (/butel|wino|regal otwar/.test(combined)) return 'BASE_OPEN_WINE';
+  if (/wysp|polwysp/.test(combined)) return 'BASE_ISLAND';
+  if (/magic|lemans/.test(combined)) return 'BASE_CORNER_MAGIC';
+  if (/okap/.test(combined)) return 'WALL_HOOD_INSERT';
+  if (/ociekark|suszark.*nacz/.test(combined)) return 'WALL_DISH_DRYER';
+  if (/witryn/.test(combined)) return 'WALL_VITRINE_GLASS';
+  if (/antresol/.test(combined)) return 'WALL_MEZZANINE';
+  if (/cargo/.test(combined)) {
+    if (heightMm >= 1600) return 'TALL_PANTRY';
+    if (explicitDepthMm !== null && explicitDepthMm <= 380) return 'WALL_CARGO';
+    return 'BASE_CARGO';
+  }
   if (/zlew|zlewozmyw/.test(combined)) return 'BASE_SINK';
   if (/lodow/.test(combined)) return 'TALL_FRIDGE';
   if (/mikrofal/.test(combined) || (/piekarnik/.test(combined) && heightMm >= 1600)) {
     return 'TALL_OVEN_MICRO';
   }
   if (/piekarnik/.test(combined)) return 'BASE_OVEN';
-  if (/spizar|cargo|slupek/.test(combined)) return 'TALL_PANTRY';
+  if (/spizar|slupek/.test(combined)) return 'TALL_PANTRY';
 
+  if (/naroz.*45|diag/.test(combined)) return 'WALL_CORNER_DIAG45';
+  if (/naroz.*gorn|gorn.*naroz/.test(combined)) return 'WALL_CORNER_L';
   if (/naroz.*l\b|\bl\b.*naroz/.test(combined)) return 'BASE_CORNER_L';
   if (/naroz|slepa/.test(combined)) return 'BASE_CORNER_BLIND';
 
@@ -1083,6 +1161,24 @@ function resolveDecorIdFromText(rawText: string, fallback: DecorId): DecorId {
   }
 
   const norm = stripDiacritics(rawText).toLowerCase();
+  if (/ryflow|lamel|fluted/.test(norm)) {
+    return /kaszmir|cashmere/.test(norm)
+      ? 'VIYAR_BELVISO_PVC_FLUTED_CASHMERE'
+      : 'VIYAR_BELVISO_PVC_FLUTED_OAK';
+  }
+  if (/serica|folia pvc/.test(norm)) {
+    return /szalwi|sage|zielon/.test(norm)
+      ? 'VIYAR_BELVISO_PVC_SERICA_SAGE'
+      : 'VIYAR_BELVISO_PVC_SERICA_CASHMERE';
+  }
+  if (/fornir|veneer|alpi/.test(norm)) {
+    if (/alpi|wedzon|smoked/.test(norm)) return 'VIYAR_BELVISO_VENEER_ALPI_SMOKED';
+    if (/orzech|walnut/.test(norm)) return 'VIYAR_BELVISO_VENEER_WALNUT_AMER';
+    return 'VIYAR_BELVISO_VENEER_OAK_NAT';
+  }
+  if (/sherwood/.test(norm)) return 'VIYAR_CLEAF_SHERWOOD_OAK';
+  if (/penelope/.test(norm)) return 'VIYAR_CLEAF_PENELOPE_LINEN';
+  if (/belviso.*glass|ramka alu/.test(norm)) return 'VIYAR_BELVISO_GLASS_GRAPHITE';
   if (/fenix/.test(norm)) return 'VIYAR_FENIX_NTM_BLACK';
   if (/jpull|j-pull/.test(norm)) return 'VIYAR_BELVISO_JPULL_CASHMERE';
   if (/shaker|ramiak/.test(norm)) return 'VIYAR_BELVISO_FRAME_ANTHRACITE';
@@ -1123,13 +1219,24 @@ function isWardrobeKind(kind: ModuleKind): boolean {
 
 function isWallKind(kind: ModuleKind): boolean {
   return (
-    kind === 'WALL_DOORS' || kind === 'WALL_FLAP_SINGLE' || kind === 'WALL_FLAP_BIFOLD'
+    kind === 'WALL_DOORS' ||
+    kind === 'WALL_FLAP_SINGLE' ||
+    kind === 'WALL_FLAP_BIFOLD' ||
+    kind === 'WALL_CARGO' ||
+    kind === 'WALL_HOOD_INSERT' ||
+    kind === 'WALL_DISH_DRYER' ||
+    kind === 'WALL_CORNER_L' ||
+    kind === 'WALL_CORNER_DIAG45' ||
+    kind === 'WALL_VITRINE_GLASS' ||
+    kind === 'WALL_MEZZANINE'
   );
 }
 
 function defaultDepthForKind(kind: ModuleKind): number {
   if (isWardrobeKind(kind)) return 620;
-  if (isWallKind(kind)) return 320;
+  if (kind === 'WALL_MEZZANINE') return 560;
+  if (isWallKind(kind)) return 330;
+  if (kind === 'BASE_ISLAND') return 600;
   if (kind === 'BASE_DISHWASHER') return 560;
   return 560;
 }

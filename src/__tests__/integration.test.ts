@@ -18,9 +18,9 @@ import {
 } from '../excel/viyarExporter';
 import type { MaterialDecorSpec } from '../types/domain';
 
-describe('StolarzCAD V2 End-to-End Integration (Blueprint, AGD, ViyarPro, DXF, XLSX)', () => {
-  it('computes valid cutlists, Viyar SKUs, grooves, and sheet counts across all 5 presets', () => {
-    expect(SAMPLE_PRESET_METAS).toHaveLength(5);
+describe('StolarzCAD V3 End-to-End Integration (4 Zero-Warning House Presets, Countertops CNC, Runners, Starke, ViyarPro)', () => {
+  it('computes valid cutlists, Viyar SKUs, grooves, and sheet counts across all 9 presets', () => {
+    expect(SAMPLE_PRESET_METAS).toHaveLength(9);
 
     for (const meta of SAMPLE_PRESET_METAS) {
       const project = buildSampleProjectById(meta.id);
@@ -43,32 +43,104 @@ describe('StolarzCAD V2 End-to-End Integration (Blueprint, AGD, ViyarPro, DXF, X
     }
   });
 
-  it('solves attic roof knee wall and slope angle from LINIA H=140cm and LINIA H=220cm', () => {
+  it('guarantees strictly 0 engineering/collision warnings across all 4 new V3 house-plan showcase presets', () => {
+    const v3ShowcaseIds = [
+      'dom-parter-kuchnia-l-cargo',
+      'dom-parter-kuchnia-polwysep',
+      'dom-poddasze-pokoj-lewy-starke',
+      'dom-poddasze-pokoj-prawy-garderoba',
+    ];
+
+    for (const presetId of v3ShowcaseIds) {
+      const project = buildSampleProjectById(presetId);
+      const calc = calculateProjectCutlist(project);
+      expect(
+        calc.warnings,
+        `Preset ${presetId} should have 0 warnings but got: ${calc.warnings.map((w) => `${w.code}: ${w.message}`).join('; ')}`
+      ).toHaveLength(0);
+    }
+  });
+
+  it('verifies exact 1000 mm (100 cm) attic knee wall, Starke 95 mm setback, and Blum/Muller runners in attic presets', () => {
     const solved = solveAtticSlopeFromBlueprintLines(
       {
         enabled: true,
         slopeSide: 'LEFT',
         line1HeightMm: 1400,
-        line1DistanceFromWallMm: 450,
+        line1DistanceFromWallMm: 400,
         line2HeightMm: 2200,
-        line2DistanceFromWallMm: 1250,
+        line2DistanceFromWallMm: 1200,
+        kneeWallOverrideMm: 1000,
       },
       2550
     );
 
-    expect(solved.kneeWallHeightMm).toBeCloseTo(950, 0);
-    expect(solved.slopeRunMm).toBeCloseTo(1600, 0);
+    expect(solved.kneeWallHeightMm).toBe(1000);
+    expect(solved.slopeRunMm).toBe(1550);
     expect(solved.slopeAngleDeg).toBeCloseTo(45, 0);
+
+    const leftAttic = buildSampleProjectById('dom-poddasze-pokoj-lewy-starke');
+    expect(leftAttic.floorPlan?.atticLines?.kneeWallOverrideMm).toBe(1000);
+    const leftCalc = calculateProjectCutlist(leftAttic);
+    expect(leftCalc.hardware.some((h) => h.category === 'SLIDING_TRACK' && /Starke/i.test(h.name))).toBe(true);
+    expect(leftCalc.hardware.some((h) => h.category === 'DRAWER_RUNNER' && /Movento/i.test(h.name))).toBe(true);
+    expect(leftCalc.hardware.some((h) => h.category === 'DRAWER_RUNNER' && /Muller/i.test(h.name))).toBe(true);
+
+    const rightAttic = buildSampleProjectById('dom-poddasze-pokoj-prawy-garderoba');
+    const atticWardrobe = rightAttic.modules.find((m) => m.kind === 'WARDROBE_ATTIC_SLOPED');
+    expect(atticWardrobe?.atticSlope?.leftKneeHeightMm).toBe(1000);
+    expect(atticWardrobe?.atticSlope?.backKneeHeightMm).toBe(1000);
   });
 
-  it('detects fixture collisions and washer 15mm vibration clearance violations', () => {
-    const project = buildSampleProjectById('dom-parter-kuchnia-agd');
-    const baselineCalc = calculateProjectCutlist(project);
+  it('verifies HPL countertop Eurojoint CNC (+10 mm / 22 mm), 12 mm Compact Miter 45 (K-TOP 8 mm), induction cutouts, and DXF export', () => {
+    const kitchenCargo = buildSampleProjectById('dom-parter-kuchnia-l-cargo');
+    const cargoCalc = calculateProjectCutlist(kitchenCargo);
+    const cargoSlabs = cargoCalc.parts.filter((p) => p.category === 'COUNTERTOP');
+    expect(cargoSlabs.length).toBeGreaterThanOrEqual(2);
     expect(
-      baselineCalc.warnings.filter((w) => w.code === 'FIXTURE_COLLISION')
-    ).toHaveLength(0);
+      cargoSlabs.some((s) =>
+        (s.countertopCutouts ?? []).some((c) => c.kind === 'COOKTOP' && c.cutoutWidthMm === 750)
+      )
+    ).toBe(true);
+    expect(
+      cargoSlabs.some((s) =>
+        (s.countertopCutouts ?? []).some(
+          (c) => c.kind === 'EUROJOINT' && c.connectorBoltDepthMm === 22
+        )
+      )
+    ).toBe(true);
+    expect(cargoCalc.hardware.some((h) => h.category === 'CARGO_BASKET')).toBe(true);
+    expect(cargoCalc.hardware.some((h) => h.category === 'COUNTERTOP_JOINT')).toBe(true);
 
-    // Move washing machine directly into cabinet K-D1 at (0, 0, 0)
+    const slabWithCutout = cargoSlabs.find((s) => (s.countertopCutouts ?? []).length > 0);
+    expect(slabWithCutout).toBeDefined();
+    if (slabWithCutout) {
+      const dxf = generatePartDxfR12(slabWithCutout);
+      expect(dxf).toContain('AC1009');
+      expect(dxf).toContain('CONTOUR');
+      expect(dxf).toContain('CUTOUT_AGD');
+      expect(dxf).toContain('EUROJOINT_CNC');
+    }
+
+    const peninsula = buildSampleProjectById('dom-parter-kuchnia-polwysep');
+    const penCalc = calculateProjectCutlist(peninsula);
+    const compactSlabs = penCalc.parts.filter((p) => p.category === 'COUNTERTOP');
+    expect(compactSlabs.length).toBeGreaterThanOrEqual(2);
+    expect(compactSlabs.every((s) => s.thicknessMm === 12)).toBe(true);
+    expect(
+      compactSlabs.some((s) =>
+        (s.countertopCutouts ?? []).some(
+          (c) =>
+            c.kind === 'EUROJOINT' &&
+            (c.jointRole === 'MITER_45_LEFT' || c.jointRole === 'MITER_45_RIGHT') &&
+            c.connectorBoltDepthMm === 8
+        )
+      )
+    ).toBe(true);
+  });
+
+  it('detects fixture collisions when an appliance overlaps a base cabinet', () => {
+    const project = buildSampleProjectById('dom-parter-kuchnia-l-cargo');
     const collidingWasher = createDefaultFixture('WASHING_MACHINE', project.fixtures);
     collidingWasher.xMm = 0;
     collidingWasher.yMm = 0;
@@ -83,7 +155,7 @@ describe('StolarzCAD V2 End-to-End Integration (Blueprint, AGD, ViyarPro, DXF, X
     ).toBe(true);
   });
 
-  it('exports ViyarPro .project XML, per-board CSVs, and R12 DXF contours including custom Viyar decors', async () => {
+  it('exports ViyarPro .project XML, per-board CSVs, R12 DXFs, and lossless V3 8-sheet .xlsx including custom decors', async () => {
     const customDecor: MaterialDecorSpec = {
       id: 'CUSTOM_VIYAR_CLEAF_S162',
       name: 'Cleaf Sable S162 Piaskowy',
@@ -100,7 +172,7 @@ describe('StolarzCAD V2 End-to-End Integration (Blueprint, AGD, ViyarPro, DXF, X
       isCustom: true,
     };
 
-    const project = buildSampleProjectById('dom-poddasze-h140-h220');
+    const project = buildSampleProjectById('dom-poddasze-pokoj-prawy-garderoba');
     project.customDecors = [customDecor];
     project.modules[0].frontDecorId = customDecor.id;
 
@@ -133,21 +205,26 @@ describe('StolarzCAD V2 End-to-End Integration (Blueprint, AGD, ViyarPro, DXF, X
       expect(dxf).toContain('EOF');
     }
 
-    // Round-trip V2 project (with fixtures, floorPlan, customDecors) via 7-sheet .xlsx
-    const xlsxBytes = await generateProjectWorkbookBuffer(project, calc, {
+    // Round-trip V3 project via 8-sheet .xlsx
+    const kitchenCargo = buildSampleProjectById('dom-parter-kuchnia-l-cargo');
+    kitchenCargo.customDecors = [customDecor];
+    const kitchenCalc = calculateProjectCutlist(kitchenCargo);
+
+    const xlsxBytes = await generateProjectWorkbookBuffer(kitchenCargo, kitchenCalc, {
       dimensionMode: 'CUT',
       supplierProfile: 'FULL_WORKBOOK',
       wasteFactorPercent: 18,
     });
-    const reimported = await parseProjectOrRawSheetFromBuffer(xlsxBytes, 'dom_poddasze_v2.xlsx');
+    const reimported = await parseProjectOrRawSheetFromBuffer(xlsxBytes, 'dom_parter_v3.xlsx');
     expect(reimported.kind).toBe('FULL_PROJECT');
     if (reimported.kind === 'FULL_PROJECT') {
-      expect(reimported.project.fixtures?.length).toBe(project.fixtures?.length);
-      expect(reimported.project.floorPlan?.floorLevel).toBe('ATTIC');
+      expect(reimported.project.countertopConfig?.materialId).toBe('EGGER_HPL_38_OAK_HALIFAX');
+      expect(reimported.project.countertopConfig?.cornerJointMode).toBe('EUROJOINT_CNC');
+      expect(reimported.project.countertopConfig?.eurojointInsetMm).toBe(10);
       expect(reimported.project.customDecors?.[0]?.id).toBe('CUSTOM_VIYAR_CLEAF_S162');
     }
 
-    const erozrysCsv = generateSupplierCsvString(calc, {
+    const erozrysCsv = generateSupplierCsvString(kitchenCalc, {
       dimensionMode: 'CUT',
       supplierProfile: 'EROZRYS_CSV',
       wasteFactorPercent: 18,

@@ -5,8 +5,8 @@ import { generateProjectWorkbookBuffer, generateSupplierCsvString } from '../../
 import { parseProjectOrRawSheetFromBuffer } from '../../excel/excelImporter';
 
 describe('StolarzCAD Full Preset -> Engine -> Excel Integration', () => {
-  it('computes non-empty cutlists, hardware, and sheet summaries for all 5 sample presets', () => {
-    expect(SAMPLE_PRESET_METAS).toHaveLength(5);
+  it('computes non-empty cutlists, hardware, and sheet summaries for all 9 sample presets', () => {
+    expect(SAMPLE_PRESET_METAS).toHaveLength(9);
 
     for (const meta of SAMPLE_PRESET_METAS) {
       const project = buildSampleProjectById(meta.id);

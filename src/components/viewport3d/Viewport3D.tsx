@@ -1395,7 +1395,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           w.code === 'SLOPE_DOOR_COLLISION' ||
           w.code === 'FIXTURE_COLLISION' ||
           w.code === 'WASHER_CLEARANCE_LOW' ||
-          w.code === 'WINDOW_BLOCKED'
+          w.code === 'WINDOW_BLOCKED' ||
+          w.code === 'DRAWER_RUNNER_TOO_DEEP' ||
+          w.code === 'SLIDING_DRAWER_DEAD_ZONE' ||
+          w.code === 'SLIDING_DEPTH_TOO_SHALLOW' ||
+          w.code === 'COUNTERTOP_CUTOUT_TOO_CLOSE' ||
+          w.code === 'FLUSH_COOKTOP_NEEDS_COMPACT_HPL'
       ),
     [calculation.warnings]
   );

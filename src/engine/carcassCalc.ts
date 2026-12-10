@@ -66,7 +66,6 @@ export function generateTrimsAndPlinthParts(
   const frontT = joinery.frontThicknessMm;
   const frontEdge = joinery.frontEdgeMm;
 
-  // Visible side panels (flush with fronts -> depth + frontThicknessMm)
   const visiblePanelDepth = round1(module.depthMm + frontT);
   const kitchenPlinthAdd =
     module.zone === 'KITCHEN' && options.isFloorStanding
@@ -111,7 +110,6 @@ export function generateTrimsAndPlinthParts(
     });
   }
 
-  // Left / Right / Top Fillers (Blendy przyścienne i podsufitowe)
   if (trims.leftFillerWidthMm > 0) {
     addPart(acc, {
       module,
@@ -166,7 +164,6 @@ export function generateTrimsAndPlinthParts(
     });
   }
 
-  // Plinth board (`Cokół`)
   if (
     options.isFloorStanding &&
     trims.includePlinthBoard &&
@@ -235,7 +232,6 @@ export function addRectangularHdfBack(params: {
   let modeNote: string;
 
   if (joinery.backMountMode === 'APPLIED') {
-    // -2 mm per edge => (H - 4) x (W - 4)
     hdfLength = Math.max(20, heightMm - 4);
     hdfWidth = Math.max(20, widthMm - 4);
     modeNote = 'Plecy nakładane (-2 mm od krawędzi zewnętrznych)';
@@ -269,17 +265,21 @@ export function addRectangularHdfBack(params: {
 }
 
 /**
- * Generates L-shaped corner base cabinet carcass (`BASE_CORNER_L`).
+ * Generates L-shaped corner carcass (`BASE_CORNER_L` or `WALL_CORNER_L`).
  */
 function generateCornerLCarcass(
   acc: ModuleCalcAccumulator,
   module: CabinetModule,
-  joinery: CorpusJoineryRules
+  joinery: CorpusJoineryRules,
+  isWallCorner: boolean
 ): void {
   const T = joinery.corpusThicknessMm;
   const edge = joinery.corpusEdgeMm;
   const W1 = module.widthMm;
-  const W2 = Math.max(module.depthMm + 200, module.secondaryWidthMm ?? 900);
+  const W2 = Math.max(
+    module.depthMm + 180,
+    module.secondaryWidthMm ?? (isWallCorner ? 600 : 900)
+  );
   const H = module.heightMm;
   const D = module.depthMm;
   const backDed = getInternalBackDeductionMm(joinery);
@@ -320,7 +320,6 @@ function generateCornerLCarcass(
     notes: isBottomThrough ? 'Bok stojący na wieńcu dolnym' : 'Bok przelotowy',
   });
 
-  // Rear corner vertical support stile
   addPart(acc, {
     module,
     symbolSuffix: 'SLUP-TYL',
@@ -334,9 +333,8 @@ function generateCornerLCarcass(
     notes: 'Spinanie pleców w narożniku wewnętrznym',
   });
 
-  // L-Bottom split into Main Arm A + Extension Arm B
   const bottomMainW = isBottomThrough ? W1 : W1 - T;
-  const bottomExtW = Math.max(120, isBottomThrough ? W2 - D : W2 - D - T);
+  const bottomExtW = Math.max(100, isBottomThrough ? W2 - D : W2 - D - T);
 
   addPart(acc, {
     module,
@@ -350,7 +348,7 @@ function generateCornerLCarcass(
     edgeD1Mm: edge,
     edgeS1Mm: isBottomThrough ? edge : 0,
     groove: hdfGroove,
-    notes: ' Część A wieńca dolnego szafki L',
+    notes: 'Część A wieńca dolnego szafki L',
   });
 
   addPart(acc, {
@@ -368,11 +366,11 @@ function generateCornerLCarcass(
     notes: 'Łączony mimośrodowo z wieńcem A',
   });
 
-  // Top of L-corner cabinet (full top or stretchers)
   const topMainW = W1 - T;
-  const topExtW = Math.max(120, W2 - D - T);
+  const topExtW = Math.max(100, W2 - D - T);
+  const useFullTop = isWallCorner || joinery.baseTopMode === 'FULL_TOP';
 
-  if (joinery.baseTopMode === 'FULL_TOP') {
+  if (useFullTop) {
     addPart(acc, {
       module,
       symbolSuffix: 'WG-A',
@@ -383,6 +381,7 @@ function generateCornerLCarcass(
       lengthFinishedMm: topMainW,
       widthFinishedMm: D - backDed,
       edgeD1Mm: edge,
+      groove: hdfGroove,
     });
     addPart(acc, {
       module,
@@ -394,6 +393,7 @@ function generateCornerLCarcass(
       lengthFinishedMm: topExtW,
       widthFinishedMm: D - backDed,
       edgeD1Mm: edge,
+      groove: hdfGroove,
     });
   } else {
     addPart(acc, {
@@ -424,7 +424,6 @@ function generateCornerLCarcass(
     });
   }
 
-  // Adjustable L-shelves
   if (module.shelfCount > 0) {
     const shelfDepth = Math.max(100, D - SHELF_FRONT_SETBACK_MM - backDed);
     addPart(acc, {
@@ -450,7 +449,7 @@ function generateCornerLCarcass(
       category: 'CORPUS',
       decorId: module.corpusDecorId,
       thicknessMm: T,
-      lengthFinishedMm: Math.max(100, W2 - shelfDepth - T - 2),
+      lengthFinishedMm: Math.max(80, W2 - shelfDepth - T - 2),
       widthFinishedMm: shelfDepth,
       quantity: module.shelfCount,
       edgeD1Mm: edge,
@@ -465,14 +464,13 @@ function generateCornerLCarcass(
     });
   }
 
-  // Two HDF backs for arms A & B
   addRectangularHdfBack({
     acc,
     module,
     joinery,
     widthMm: W1,
     heightMm: H,
-    hasFullTopPanel: joinery.baseTopMode === 'FULL_TOP',
+    hasFullTopPanel: useFullTop,
     symbolSuffix: 'HDF-A',
     partName: 'Plecy HDF (ramię A)',
   });
@@ -480,15 +478,22 @@ function generateCornerLCarcass(
     acc,
     module,
     joinery,
-    widthMm: Math.max(200, W2 - D + T),
+    widthMm: Math.max(160, W2 - D + T),
     heightMm: H,
-    hasFullTopPanel: joinery.baseTopMode === 'FULL_TOP',
+    hasFullTopPanel: useFullTop,
     symbolSuffix: 'HDF-B',
     partName: 'Plecy HDF (ramię B)',
   });
 
-  // Corner legs (6 pcs for L-corner stability)
-  if (module.trims.plinthHeightMm > 0) {
+  if (isWallCorner) {
+    addHardware(acc, module, {
+      name: 'Zawieszka szafki górnej regulowana + listwa montażowa',
+      category: 'ACCESSORY',
+      unit: 'kpl.',
+      quantity: 2,
+      notes: module.code,
+    });
+  } else if (module.trims.plinthHeightMm > 0) {
     addHardware(acc, module, {
       name: `Nóżka kuchenna regulowana H=${module.trims.plinthHeightMm} mm`,
       category: 'ACCESSORY',
@@ -506,16 +511,161 @@ function generateCornerLCarcass(
     notes: module.code,
   });
 
+  const dropExt =
+    isWallCorner && module.handleSystem === 'DROP_FRONT_WALL'
+      ? Math.max(0, module.dropFrontWallMm ?? 18)
+      : 0;
+
   generateTrimsAndPlinthParts(acc, module, joinery, {
-    leftBodyHeightMm: H,
-    rightBodyHeightMm: H,
+    leftBodyHeightMm: H + dropExt,
+    rightBodyHeightMm: H + dropExt,
     totalWidthMm: W1 + Math.max(0, W2 - D),
-    isFloorStanding: true,
+    isFloorStanding: !isWallCorner,
   });
 }
 
 /**
- * Generates standard kitchen carcass (BASE_*, WALL_*, TALL_*) + HDF back + trims/plinth.
+ * Generates pentagonal 45° diagonal upper corner carcass (`WALL_CORNER_DIAG45`).
+ */
+function generateWallCornerDiag45Carcass(
+  acc: ModuleCalcAccumulator,
+  module: CabinetModule,
+  joinery: CorpusJoineryRules
+): void {
+  const T = joinery.corpusThicknessMm;
+  const edge = joinery.corpusEdgeMm;
+  const W1 = module.widthMm;
+  const W2 = module.secondaryWidthMm ?? module.widthMm;
+  const H = module.heightMm;
+  const D = module.depthMm;
+  const isBottomThrough = joinery.assemblyMode === 'BOTTOM_THROUGH';
+  const sideH = isBottomThrough ? H - T : H;
+
+  addPart(acc, {
+    module,
+    symbolSuffix: 'BOK-L',
+    partName: 'Bok lewy narożnika 45°',
+    category: 'CORPUS',
+    decorId: module.corpusDecorId,
+    thicknessMm: T,
+    lengthFinishedMm: sideH,
+    widthFinishedMm: D,
+    edgeD1Mm: edge,
+    edgeS1Mm: edge,
+    edgeS2Mm: edge,
+    notes: 'Krawędź przednia ukosowana pod front diagonalny 45°',
+  });
+
+  addPart(acc, {
+    module,
+    symbolSuffix: 'BOK-P',
+    partName: 'Bok prawy narożnika 45°',
+    category: 'CORPUS',
+    decorId: module.corpusDecorId,
+    thicknessMm: T,
+    lengthFinishedMm: sideH,
+    widthFinishedMm: D,
+    edgeD1Mm: edge,
+    edgeS1Mm: edge,
+    edgeS2Mm: edge,
+    notes: 'Krawędź przednia ukosowana pod front diagonalny 45°',
+  });
+
+  const diagEdgeLen = round1(Math.hypot(Math.max(80, W1 - D), Math.max(80, W2 - D)));
+  const topBottomSpan1 = isBottomThrough ? W1 : W1 - T;
+  const topBottomSpan2 = isBottomThrough ? W2 : W2 - T;
+
+  addPart(acc, {
+    module,
+    symbolSuffix: 'WD-45',
+    partName: 'Wieniec dolny pięciokątny (ścięty 45°)',
+    category: 'CORPUS',
+    decorId: module.corpusDecorId,
+    thicknessMm: T,
+    lengthFinishedMm: topBottomSpan1,
+    widthFinishedMm: topBottomSpan2,
+    edgeD1Mm: edge,
+    notes: `Formatka bazowa ścięta w narożu o 45° (dł. krawędzi frontowej ${diagEdgeLen} mm)`,
+  });
+
+  addPart(acc, {
+    module,
+    symbolSuffix: 'WG-45',
+    partName: 'Wieniec górny pięciokątny (ścięty 45°)',
+    category: 'CORPUS',
+    decorId: module.corpusDecorId,
+    thicknessMm: T,
+    lengthFinishedMm: W1 - T,
+    widthFinishedMm: W2 - T,
+    edgeD1Mm: edge,
+    notes: `Formatka bazowa ścięta w narożu o 45° (dł. krawędzi frontowej ${diagEdgeLen} mm)`,
+  });
+
+  if (module.shelfCount > 0) {
+    addPart(acc, {
+      module,
+      symbolSuffix: 'POL-45',
+      partName: 'Półka narożna pięciokątna 45°',
+      category: 'CORPUS',
+      decorId: module.corpusDecorId,
+      thicknessMm: T,
+      lengthFinishedMm: Math.max(120, W1 - T - 15),
+      widthFinishedMm: Math.max(120, W2 - T - 15),
+      quantity: module.shelfCount,
+      edgeD1Mm: edge,
+      notes: 'Półka pięciokątna z cofnięciem frontowym 20 mm od linii 45°',
+    });
+
+    addHardware(acc, module, {
+      name: 'Podpórka półki Ø5 mm niklowana',
+      category: 'ACCESSORY',
+      unit: 'szt.',
+      quantity: module.shelfCount * 5,
+      notes: module.code,
+    });
+  }
+
+  addRectangularHdfBack({
+    acc,
+    module,
+    joinery,
+    widthMm: W1,
+    heightMm: H,
+    hasFullTopPanel: true,
+    symbolSuffix: 'HDF-L',
+    partName: 'Plecy HDF lewe narożnika 45°',
+  });
+
+  addRectangularHdfBack({
+    acc,
+    module,
+    joinery,
+    widthMm: Math.max(100, W2 - T),
+    heightMm: H,
+    hasFullTopPanel: true,
+    symbolSuffix: 'HDF-P',
+    partName: 'Plecy HDF prawe narożnika 45°',
+  });
+
+  addHardware(acc, module, {
+    name: 'Zawieszka szafki górnej regulowana + listwa montażowa',
+    category: 'ACCESSORY',
+    unit: 'kpl.',
+    quantity: 2,
+    notes: module.code,
+  });
+
+  addHardware(acc, module, {
+    name: 'Złącze mimośrodowe / Konfirmat 7×50 mm',
+    category: 'ACCESSORY',
+    unit: 'szt.',
+    quantity: 16,
+    notes: module.code,
+  });
+}
+
+/**
+ * Generates standard & V3 specialized kitchen carcasses (`BASE_*`, `WALL_*`, `TALL_*`) + HDF/visible backs + trims/plinth.
  * Explicitly skips carcass & HDF when `module.kind === 'BASE_DISHWASHER'`.
  */
 export function generateKitchenCarcassAndTrims(
@@ -526,7 +676,14 @@ export function generateKitchenCarcassAndTrims(
   const isWall =
     module.kind === 'WALL_DOORS' ||
     module.kind === 'WALL_FLAP_SINGLE' ||
-    module.kind === 'WALL_FLAP_BIFOLD';
+    module.kind === 'WALL_FLAP_BIFOLD' ||
+    module.kind === 'WALL_CARGO' ||
+    module.kind === 'WALL_HOOD_INSERT' ||
+    module.kind === 'WALL_DISH_DRYER' ||
+    module.kind === 'WALL_CORNER_L' ||
+    module.kind === 'WALL_CORNER_DIAG45' ||
+    module.kind === 'WALL_VITRINE_GLASS' ||
+    module.kind === 'WALL_MEZZANINE';
 
   // STRICT INVARIANT: Built-in dishwasher has ZERO carcass and ZERO HDF!
   if (module.kind === 'BASE_DISHWASHER') {
@@ -540,19 +697,37 @@ export function generateKitchenCarcassAndTrims(
   }
 
   if (module.kind === 'BASE_CORNER_L') {
-    generateCornerLCarcass(acc, module, joinery);
+    generateCornerLCarcass(acc, module, joinery, false);
     return;
   }
 
-  const T = joinery.corpusThicknessMm;
-  const edge = joinery.corpusEdgeMm;
+  if (module.kind === 'WALL_CORNER_L') {
+    generateCornerLCarcass(acc, module, joinery, true);
+    return;
+  }
+
+  if (module.kind === 'WALL_CORNER_DIAG45') {
+    generateWallCornerDiag45Carcass(acc, module, joinery);
+    return;
+  }
+
+  // Open decorative wine/bookcase cabinet (`BASE_OPEN_WINE`) uses `frontDecorId` on exposed boards
+  const isOpenDecorative = module.kind === 'BASE_OPEN_WINE';
+  const carcassDecorId = isOpenDecorative
+    ? module.frontDecorId
+    : module.corpusDecorId;
+
+  const T = isOpenDecorative ? joinery.frontThicknessMm : joinery.corpusThicknessMm;
+  const edge = isOpenDecorative ? joinery.frontEdgeMm : joinery.corpusEdgeMm;
   const W = module.widthMm;
   const H = module.heightMm;
   const D = module.depthMm;
   const innerW = Math.max(60, W - 2 * T);
-  const backDed = getInternalBackDeductionMm(joinery);
+  const isIsland = module.kind === 'BASE_ISLAND';
+  const backDed =
+    isIsland || isOpenDecorative ? 0 : getInternalBackDeductionMm(joinery);
   const grooveNote =
-    joinery.backMountMode === 'GROOVED'
+    !isIsland && !isOpenDecorative && joinery.backMountMode === 'GROOVED'
       ? `Nut pod HDF: gł. ${joinery.backGrooveDepthMm} mm, odsadzenie ${joinery.backGrooveSetbackMm} mm`
       : '';
 
@@ -561,23 +736,33 @@ export function generateKitchenCarcassAndTrims(
     module.kind === 'BASE_DRAWERS' ||
     module.kind === 'BASE_SINK' ||
     module.kind === 'BASE_OVEN' ||
-    module.kind === 'BASE_CORNER_BLIND';
+    module.kind === 'BASE_CORNER_BLIND' ||
+    module.kind === 'BASE_CARGO' ||
+    module.kind === 'BASE_INDUCTION_DRAWERS' ||
+    module.kind === 'BASE_CORNER_MAGIC' ||
+    module.kind === 'BASE_WASTE_SORTER' ||
+    module.kind === 'BASE_OPEN_WINE' ||
+    module.kind === 'BASE_ISLAND';
 
   const isBottomThrough = joinery.assemblyMode === 'BOTTOM_THROUGH';
   const sideHeight = isBottomThrough ? H - T : H;
-  const hdfGroove = buildBackHdfGrooveSpec(joinery);
+  const hdfGroove =
+    isIsland || isOpenDecorative ? undefined : buildBackHdfGrooveSpec(joinery);
 
   // 1. Left & Right Carcass Sides
   addPart(acc, {
     module,
     symbolSuffix: 'BOK-L',
-    partName: 'Bok korpusu lewy',
+    partName: isOpenDecorative
+      ? 'Bok widoczny regału otwartego lewy'
+      : 'Bok korpusu lewy',
     category: 'CORPUS',
-    decorId: module.corpusDecorId,
+    decorId: carcassDecorId,
     thicknessMm: T,
     lengthFinishedMm: sideHeight,
     widthFinishedMm: D,
     edgeD1Mm: edge,
+    edgeD2Mm: isIsland ? edge : 0,
     edgeS1Mm: edge,
     edgeS2Mm: isBottomThrough ? 0 : edge,
     groove: hdfGroove,
@@ -592,13 +777,16 @@ export function generateKitchenCarcassAndTrims(
   addPart(acc, {
     module,
     symbolSuffix: 'BOK-P',
-    partName: 'Bok korpusu prawy',
+    partName: isOpenDecorative
+      ? 'Bok widoczny regału otwartego prawy'
+      : 'Bok korpusu prawy',
     category: 'CORPUS',
-    decorId: module.corpusDecorId,
+    decorId: carcassDecorId,
     thicknessMm: T,
     lengthFinishedMm: sideHeight,
     widthFinishedMm: D,
     edgeD1Mm: edge,
+    edgeD2Mm: isIsland ? edge : 0,
     edgeS1Mm: edge,
     edgeS2Mm: isBottomThrough ? 0 : edge,
     groove: hdfGroove,
@@ -610,36 +798,74 @@ export function generateKitchenCarcassAndTrims(
       .join('; '),
   });
 
-  // 2. Bottom Panel (`Wieniec dolny`)
+  // 2. Bottom Construction (`WALL_DISH_DRYER` uses open vented rails; `WALL_HOOD_INSERT` uses elevated hood panel)
   const bottomWidth = isBottomThrough ? W : innerW;
-  addPart(acc, {
-    module,
-    symbolSuffix: 'WD',
-    partName: 'Wieniec dolny',
-    category: 'CORPUS',
-    decorId: module.corpusDecorId,
-    thicknessMm: T,
-    lengthFinishedMm: bottomWidth,
-    widthFinishedMm: D,
-    edgeD1Mm: edge,
-    edgeS1Mm: isBottomThrough ? edge : 0,
-    edgeS2Mm: isBottomThrough ? edge : 0,
-    groove: hdfGroove,
-    notes: [
-      isBottomThrough ? 'Wieniec dolny przelotowy pod bokami' : 'Wieniec wpuszczany między boki',
-      grooveNote,
-    ]
-      .filter(Boolean)
-      .join('; '),
-  });
+  if (module.kind === 'WALL_DISH_DRYER') {
+    addPart(acc, {
+      module,
+      symbolSuffix: 'LD-OC',
+      partName: 'Listwa dolna pod ociekarkę (otwarte dno wentylacyjne)',
+      category: 'CORPUS',
+      decorId: carcassDecorId,
+      thicknessMm: T,
+      lengthFinishedMm: innerW,
+      widthFinishedMm: 65,
+      quantity: 2,
+      edgeD1Mm: edge,
+      edgeD2Mm: edge,
+      notes: 'Brak pełnego dna — 2 listwy spinające pod tackę ociekarki INOX (swobodna wentylacja)',
+    });
+  } else if (module.kind === 'WALL_HOOD_INSERT') {
+    const hoodElev = Math.max(0, module.hoodElevationMm ?? 60);
+    addPart(acc, {
+      module,
+      symbolSuffix: 'WD-OKAP',
+      partName: 'Wieniec dolny pod wkład okapu (z wycięciem CNC)',
+      category: 'CORPUS',
+      decorId: carcassDecorId,
+      thicknessMm: T,
+      lengthFinishedMm: innerW,
+      widthFinishedMm: Math.max(100, D - backDed),
+      edgeD1Mm: edge,
+      groove: hdfGroove,
+      notes: `Podniesiony o +${hoodElev} mm od dołu boków + wycięcie pod wkład okapu podszafkowego`,
+    });
+  } else {
+    addPart(acc, {
+      module,
+      symbolSuffix: 'WD',
+      partName: 'Wieniec dolny',
+      category: 'CORPUS',
+      decorId: carcassDecorId,
+      thicknessMm: T,
+      lengthFinishedMm: bottomWidth,
+      widthFinishedMm: D,
+      edgeD1Mm: edge,
+      edgeS1Mm: isBottomThrough ? edge : 0,
+      edgeS2Mm: isBottomThrough ? edge : 0,
+      groove: hdfGroove,
+      notes: [
+        isBottomThrough
+          ? 'Wieniec dolny przelotowy pod bokami'
+          : 'Wieniec wpuszczany między boki',
+        grooveNote,
+      ]
+        .filter(Boolean)
+        .join('; '),
+    });
+  }
 
   // 3. Top Construction: `STRETCHERS_100MM` vs `FULL_TOP`
   const useStretchers =
     module.kind === 'BASE_SINK' ||
-    (isBase && joinery.baseTopMode === 'STRETCHERS_100MM');
+    module.kind === 'BASE_INDUCTION_DRAWERS' ||
+    (isBase &&
+      !isOpenDecorative &&
+      joinery.baseTopMode === 'STRETCHERS_100MM');
 
   if (useStretchers) {
     const isSink = module.kind === 'BASE_SINK';
+    const isInduction = module.kind === 'BASE_INDUCTION_DRAWERS';
     const isGolaL = module.handleSystem === 'GOLA_L_C';
 
     addPart(acc, {
@@ -647,27 +873,35 @@ export function generateKitchenCarcassAndTrims(
       symbolSuffix: 'TR-P',
       partName: isSink
         ? 'Trawers przedni pionowy (pod zlew)'
-        : 'Trawers górny przedni',
+        : isInduction
+          ? 'Trawers przedni wentylacyjny (pod płytę indukcyjną)'
+          : 'Trawers górny przedni',
       category: 'CORPUS',
-      decorId: module.corpusDecorId,
+      decorId: carcassDecorId,
       thicknessMm: T,
       lengthFinishedMm: innerW,
-      widthFinishedMm: 100,
+      widthFinishedMm: isInduction ? 70 : 100,
       edgeD1Mm: edge,
       edgeD2Mm: edge,
       notes: isSink
         ? 'Montowany pionowo pod komorą zlewozmywaka'
-        : isGolaL
-          ? 'Cofnięty / pionowy pod profil Gola L'
-          : 'Trawers poziomy pod blat',
+        : isInduction
+          ? 'Pionowa blenda wentylacyjna 70 mm zapewniająca szczelinę chłodzenia indukcji'
+          : isGolaL
+            ? 'Cofnięty / pionowy pod profil Gola L'
+            : 'Trawers poziomy pod blat',
     });
 
     addPart(acc, {
       module,
       symbolSuffix: 'TR-T',
-      partName: isSink ? 'Trawers tylny (pod zlew)' : 'Trawers górny tylny',
+      partName: isSink
+        ? 'Trawers tylny (pod zlew)'
+        : isInduction
+          ? 'Trawers tylny pod płytę indukcyjną'
+          : 'Trawers górny tylny',
       category: 'CORPUS',
-      decorId: module.corpusDecorId,
+      decorId: carcassDecorId,
       thicknessMm: T,
       lengthFinishedMm: innerW,
       widthFinishedMm: 100,
@@ -679,45 +913,67 @@ export function generateKitchenCarcassAndTrims(
           : 'Trawers górny tylny',
     });
   } else {
-    // Full Top Panel (`Wieniec górny`)
     addPart(acc, {
       module,
       symbolSuffix: 'WG',
       partName: 'Wieniec górny',
       category: 'CORPUS',
-      decorId: module.corpusDecorId,
+      decorId: carcassDecorId,
       thicknessMm: T,
       lengthFinishedMm: innerW,
       widthFinishedMm: D,
       edgeD1Mm: edge,
       groove: hdfGroove,
-      notes: grooveNote || 'Wieniec górny pełny',
+      notes:
+        module.kind === 'WALL_HOOD_INSERT'
+          ? 'Wycięcie Ø160 mm pod rurę wyrzutową okapu'
+          : grooveNote || 'Wieniec górny pełny',
     });
   }
 
-  // 4. Module-specific Structural Shelves / Posts
+  // 4. Module-specific Structural Shelves / Thermal Shields / Posts / Glass Shelves
   const structuralDepth = Math.max(100, D - backDed);
 
-  if (module.kind === 'BASE_OVEN') {
+  if (module.kind === 'BASE_INDUCTION_DRAWERS') {
+    addPart(acc, {
+      module,
+      symbolSuffix: 'OSL-IND',
+      partName: 'Półka osłonowa termiczna pod płytę indukcyjną',
+      category: 'CORPUS',
+      decorId: carcassDecorId,
+      thicknessMm: T,
+      lengthFinishedMm: innerW,
+      widthFinishedMm: Math.max(120, structuralDepth - 45),
+      edgeD1Mm: edge,
+      edgeD2Mm: edge,
+      notes: 'Przegroda separująca elektronikę indukcji od górnej szuflady (szczelina kablowa 45 mm z tyłu)',
+    });
+  } else if (module.kind === 'BASE_OVEN') {
     addPart(acc, {
       module,
       symbolSuffix: 'WS-PK',
       partName: 'Wieniec konstrukcyjny pod piekarnik',
       category: 'CORPUS',
-      decorId: module.corpusDecorId,
+      decorId: carcassDecorId,
       thicknessMm: T,
       lengthFinishedMm: innerW,
       widthFinishedMm: structuralDepth,
       edgeD1Mm: edge,
       notes: `Pod piekarnik do zabudowy (nisza ${module.ovenHeightMm ?? 595} mm)`,
     });
-  } else if (module.kind === 'BASE_CORNER_BLIND') {
+  } else if (
+    module.kind === 'BASE_CORNER_BLIND' ||
+    module.kind === 'BASE_CORNER_MAGIC'
+  ) {
     addPart(acc, {
       module,
       symbolSuffix: 'SLUP-SL',
-      partName: 'Listwa pionowa korpusu części ślepej',
+      partName:
+        module.kind === 'BASE_CORNER_MAGIC'
+          ? 'Listwa pionowa korpusu pod system Magic Corner'
+          : 'Listwa pionowa korpusu części ślepej',
       category: 'CORPUS',
-      decorId: module.corpusDecorId,
+      decorId: carcassDecorId,
       thicknessMm: T,
       lengthFinishedMm: H - 2 * T,
       widthFinishedMm: 100,
@@ -726,13 +982,13 @@ export function generateKitchenCarcassAndTrims(
       notes: 'Słupek środkowy pod blendę narożną i odbojnik frontu',
     });
   } else if (module.kind === 'TALL_FRIDGE') {
-    const ventDepth = Math.max(100, structuralDepth - 50); // 50mm rear ventilation channel
+    const ventDepth = Math.max(100, structuralDepth - 50);
     addPart(acc, {
       module,
       symbolSuffix: 'WS-LOD',
       partName: 'Wieniec konstrukcyjny nad chłodziarką (wentylacyjny)',
       category: 'CORPUS',
-      decorId: module.corpusDecorId,
+      decorId: carcassDecorId,
       thicknessMm: T,
       lengthFinishedMm: innerW,
       widthFinishedMm: ventDepth,
@@ -747,13 +1003,13 @@ export function generateKitchenCarcassAndTrims(
       notes: module.code,
     });
   } else if (module.kind === 'TALL_OVEN_MICRO') {
-    const applianceShelfDepth = Math.max(100, structuralDepth - 35); // rear air channel
+    const applianceShelfDepth = Math.max(100, structuralDepth - 35);
     addPart(acc, {
       module,
       symbolSuffix: 'WS-AGD',
       partName: 'Wieniec konstrukcyjny pod piekarnik i mikrofalę',
       category: 'CORPUS',
-      decorId: module.corpusDecorId,
+      decorId: carcassDecorId,
       thicknessMm: T,
       lengthFinishedMm: innerW,
       widthFinishedMm: applianceShelfDepth,
@@ -767,78 +1023,153 @@ export function generateKitchenCarcassAndTrims(
       symbolSuffix: 'WS-SR',
       partName: 'Wieniec środkowy usztywniający słupka',
       category: 'CORPUS',
-      decorId: module.corpusDecorId,
+      decorId: carcassDecorId,
       thicknessMm: T,
       lengthFinishedMm: innerW,
       widthFinishedMm: structuralDepth,
       edgeD1Mm: edge,
       notes: 'Wieniec stały w połowie wysokości słupka',
     });
+  } else if (module.kind === 'WALL_VITRINE_GLASS') {
+    const glassShelvesQty = Math.max(1, module.shelfCount || 2);
+    addPart(acc, {
+      module,
+      symbolSuffix: 'POL-SZK',
+      partName: 'Półka szklana hartowana witryny (szlif polerowany)',
+      category: 'GLASS_MIRROR',
+      decorId: 'VIYAR_BELVISO_GLASS_GRAPHITE',
+      thicknessMm: 4,
+      lengthFinishedMm: Math.max(80, innerW - 4),
+      widthFinishedMm: Math.max(80, D - SHELF_FRONT_SETBACK_MM - backDed),
+      quantity: glassShelvesQty,
+      grainMode: 'NONE',
+      notes: 'Półka ze szkła hartowanego pod podświetlenie LED witryny',
+    });
+    addHardware(acc, module, {
+      name: 'Podpórka półki szklanej z przyssawką silikonową',
+      category: 'ACCESSORY',
+      unit: 'szt.',
+      quantity: glassShelvesQty * 4,
+      notes: module.code,
+    });
   }
 
-  // 5. Adjustable Internal Shelves (`Półka nastawna`)
+  // 5. Adjustable Internal Board Shelves (`Półka nastawna` / wine rack shelves)
   const supportsShelves =
     module.kind !== 'BASE_SINK' &&
     module.kind !== 'BASE_DRAWERS' &&
-    module.kind !== 'BASE_OVEN';
+    module.kind !== 'BASE_INDUCTION_DRAWERS' &&
+    module.kind !== 'BASE_OVEN' &&
+    module.kind !== 'BASE_CARGO' &&
+    module.kind !== 'WALL_CARGO' &&
+    module.kind !== 'BASE_CORNER_MAGIC' &&
+    module.kind !== 'BASE_WASTE_SORTER' &&
+    module.kind !== 'WALL_DISH_DRYER' &&
+    module.kind !== 'WALL_VITRINE_GLASS' &&
+    !(isIsland && module.drawers && module.drawers.count > 0);
 
   if (supportsShelves && module.shelfCount > 0) {
-    const shelfWidth = Math.max(60, innerW - 2);
+    const shelfWidth = Math.max(60, isOpenDecorative ? innerW : innerW - 2);
     const shelfDepth = Math.max(
       80,
-      D - SHELF_FRONT_SETBACK_MM - backDed
+      isOpenDecorative
+        ? D - T - 2
+        : D - SHELF_FRONT_SETBACK_MM - backDed
     );
 
     addPart(acc, {
       module,
       symbolSuffix: 'POL',
-      partName: 'Półka nastawna',
+      partName: isOpenDecorative
+        ? 'Półka stała regału otwartego / butelczarki'
+        : module.kind === 'WALL_HOOD_INSERT'
+          ? 'Półka nastawna z wycięciem Ø160 mm pod kanał okapu'
+          : 'Półka nastawna',
       category: 'CORPUS',
-      decorId: module.corpusDecorId,
+      decorId: carcassDecorId,
       thicknessMm: T,
       lengthFinishedMm: shelfWidth,
       widthFinishedMm: shelfDepth,
       quantity: module.shelfCount,
       edgeD1Mm: edge,
       notes:
-        backDed > 0
-          ? `Cofnięcie przód ${SHELF_FRONT_SETBACK_MM} mm + skrócenie tył ${backDed} mm pod nut HDF`
-          : `Cofnięcie od frontu ${SHELF_FRONT_SETBACK_MM} mm`,
+        module.kind === 'WALL_HOOD_INSERT'
+          ? 'Wycięcie środkowe Ø160 mm na rurę okapu podszafkowego'
+          : backDed > 0
+            ? `Cofnięcie przód ${SHELF_FRONT_SETBACK_MM} mm + skrócenie tył ${backDed} mm pod nut HDF`
+            : `Cofnięcie od frontu ${isOpenDecorative ? 0 : SHELF_FRONT_SETBACK_MM} mm`,
     });
 
-    addHardware(acc, module, {
-      name: 'Podpórka półki Ø5 mm niklowana',
-      category: 'ACCESSORY',
-      unit: 'szt.',
-      quantity: module.shelfCount * 4,
-      notes: module.code,
-    });
+    if (!isOpenDecorative) {
+      addHardware(acc, module, {
+        name: 'Podpórka półki Ø5 mm niklowana',
+        category: 'ACCESSORY',
+        unit: 'szt.',
+        quantity: module.shelfCount * 4,
+        notes: module.code,
+      });
+    }
   }
 
-  // 6. HDF Back Panel
-  const extraBackNote =
-    module.kind === 'BASE_SINK'
-      ? 'Wycięcie otworów pod syfon i przyłącza wod.-kan.'
-      : module.kind === 'BASE_OVEN' ||
-          module.kind === 'TALL_OVEN_MICRO' ||
-          module.kind === 'TALL_FRIDGE'
-        ? 'Strefa za sprzętem AGD wycięta pod wentylację'
-        : '';
+  // 6. Back Panel: Full 18/19 mm visible furniture board on `BASE_ISLAND` & `BASE_OPEN_WINE`, HDF on wall-backed units
+  if (isIsland) {
+    const plinthAdd = Math.max(0, module.trims.plinthHeightMm || 0);
+    addPart(acc, {
+      module,
+      symbolSuffix: 'PL-WYS',
+      partName: 'Plecy meblowe widoczne wyspy / półwyspu',
+      category: 'FRONT',
+      decorId: module.frontDecorId,
+      thicknessMm: joinery.frontThicknessMm,
+      lengthFinishedMm: round1(H + plinthAdd),
+      widthFinishedMm: round1(W),
+      edgeD1Mm: joinery.frontEdgeMm,
+      edgeD2Mm: joinery.frontEdgeMm,
+      edgeS1Mm: joinery.frontEdgeMm,
+      edgeS2Mm: joinery.frontEdgeMm,
+      notes: 'Pełna płyta frontowa od strony salonu (zamiast surowego HDF)',
+    });
+  } else if (isOpenDecorative) {
+    addPart(acc, {
+      module,
+      symbolSuffix: 'PL-OTW',
+      partName: 'Plecy widoczne regału otwartego z płyty frontowej',
+      category: 'CORPUS',
+      decorId: module.frontDecorId,
+      thicknessMm: T,
+      lengthFinishedMm: Math.max(60, H - 2 * T),
+      widthFinishedMm: innerW,
+      notes: 'Plecy wpuszczane w kolorze frontu widoczne wewnątrz otwartych półek',
+    });
+  } else {
+    const extraBackNote =
+      module.kind === 'BASE_SINK'
+        ? 'Wycięcie otworów pod syfon i przyłącza wod.-kan.'
+        : module.kind === 'BASE_OVEN' ||
+            module.kind === 'BASE_INDUCTION_DRAWERS' ||
+            module.kind === 'TALL_OVEN_MICRO' ||
+            module.kind === 'TALL_FRIDGE'
+          ? 'Strefa za sprzętem AGD wycięta pod wentylację'
+          : '';
 
-  addRectangularHdfBack({
-    acc,
-    module,
-    joinery,
-    widthMm: W,
-    heightMm: H,
-    hasFullTopPanel: !useStretchers,
-    extraNotes: extraBackNote,
-  });
+    addRectangularHdfBack({
+      acc,
+      module,
+      joinery,
+      widthMm: W,
+      heightMm: H,
+      hasFullTopPanel: !useStretchers,
+      extraNotes: extraBackNote,
+    });
+  }
 
   // 7. Standard Carcass Hardware (legs / wall hangers / connectors)
   if (isWall) {
     addHardware(acc, module, {
-      name: 'Zawieszka szafki górnej regulowana + listwa montażowa',
+      name:
+        module.kind === 'WALL_MEZZANINE'
+          ? 'Zawieszka antresoli wzmocniona CAMAR + kołki rozporowe'
+          : 'Zawieszka szafki górnej regulowana + listwa montażowa',
       category: 'ACCESSORY',
       unit: 'kpl.',
       quantity: 1,

@@ -2,6 +2,7 @@ import * as ExcelJSNamespace from 'exceljs';
 import type ExcelJSTypes from 'exceljs';
 import type {
   CabinetModule,
+  CountertopCncCutout,
   CutlistPart,
   EngineeringWarning,
   HardwareItem,
@@ -113,6 +114,7 @@ export function getExcelExportPreview(
     (p) =>
       Boolean(p.bevel) || p.category === 'SLIDING_FILL' || p.category === 'GLASS_MIRROR'
   );
+  const countertopParts = calculation.parts.filter((p) => p.category === 'COUNTERTOP');
 
   const estimatedBoardsTotal = calculation.materialSummaries.reduce(
     (acc, item) =>
@@ -155,6 +157,11 @@ export function getExcelExportPreview(
       sheetName: WORKBOOK_SHEET_NAMES.SLOPES_SLIDING,
       rowCount: slopeAndSlidingParts.length,
       purpose: 'Kąty cięcia skosów poddasza oraz skrzydła/lustra przesuwne',
+    },
+    {
+      sheetName: WORKBOOK_SHEET_NAMES.COUNTERTOPS_CNC,
+      rowCount: countertopParts.length,
+      purpose: 'Odcinki blatów HPL (12/38 mm), wycięcia pod indukcję/zlew i Eurozłącza CNC',
     },
     {
       sheetName: WORKBOOK_SHEET_NAMES.SUPPLIER_EROZRYS,
@@ -219,6 +226,8 @@ export async function generateProjectWorkbookBuffer(
   buildHdfSheet(workbook, project, calculation, hdfParts);
 
   buildSlopesAndSlidingSheet(workbook, project, calculation);
+
+  buildCountertopsAndCncSheet(workbook, project, calculation);
 
   buildSupplierErozrysSheet(workbook, project, calculation, effectiveOptions);
 
@@ -1040,7 +1049,236 @@ function buildSlopesAndSlidingSheet(
 }
 
 /* ==========================================================================
-   Sheet 6: Hurtownia e-Rozrys (Wiersz 1 = nagłówki hurtowni!)
+   Sheet 6: Blaty i Wycięcia CNC (Odcinki HPL 12/38 mm, Indukcja, Zlew, Eurozłącze / 45°)
+   ========================================================================== */
+
+function buildCountertopsAndCncSheet(
+  workbook: ExcelJSTypes.Workbook,
+  project: StolarzProject,
+  calculation: ProjectCalculationResult
+): void {
+  const sheet = workbook.addWorksheet(WORKBOOK_SHEET_NAMES.COUNTERTOPS_CNC, {
+    views: [{ state: 'frozen', ySplit: 4 }],
+  });
+
+  const colCount = 15;
+  addBannerRow(
+    sheet,
+    1,
+    colCount,
+    `BLATY KUCHENNE HPL / KOMPAKT 12 MM ORAZ WYCIĘCIA I ŁĄCZENIA CNC — ${project.name}`
+  );
+
+  const jointModePl =
+    project.countertopConfig?.cornerJointMode === 'MITER_45_CNC'
+      ? 'Zacięcie narożne 45° CNC'
+      : project.countertopConfig?.cornerJointMode === 'STRAIGHT_PROFILE'
+        ? 'Cięcie proste + listwa łącząca'
+        : `Zamek Eurozłącze CNC (+${project.countertopConfig?.eurojointInsetMm ?? 10} mm)`;
+
+  const subRow = sheet.getRow(2);
+  sheet.mergeCells(2, 1, 2, colCount);
+  subRow.getCell(1).value = `Ustawienie blatu projektu: grubość ${project.kitchenCountertopThicknessMm} mm | Łączenie narożne: ${jointModePl} | Nawis przedni: ${project.countertopConfig?.frontOverhangMm ?? 20} mm`;
+  subRow.getCell(1).font = { italic: true, size: 9.5, color: { argb: 'FF4B5563' } };
+  subRow.height = 18;
+
+  addSectionTitleRow(
+    sheet,
+    3,
+    colCount,
+    'A. ZESTAWIENIE ODCINKÓW BLATÓW KUCHENNYCH I PÓŁWYSPOWYCH (VIYARPRO HPL)'
+  );
+
+  const slabHeaders = [
+    'Lp.',
+    'Symbol',
+    'Moduł / Ciąg',
+    'Nazwa odcinka blatu',
+    'Materiał HPL',
+    'Kod Viyar',
+    'Grubość [mm]',
+    'Dł. gotowa [mm]',
+    'Głęb. gotowa [mm]',
+    'Dł. cięcia [mm]',
+    'Głęb. cięcia [mm]',
+    'Szt.',
+    'Obrzeża D1/D2/S1/S2',
+    'Wycięcia CNC',
+    'Uwagi / Łączenie',
+  ];
+  styleTableHeaderRow(sheet, 4, slabHeaders);
+
+  const countertopParts = calculation.parts.filter((p) => p.category === 'COUNTERTOP');
+  let currentRow = 5;
+
+  if (countertopParts.length === 0) {
+    const emptyRow = sheet.getRow(currentRow);
+    populateDataRow(
+      emptyRow,
+      [
+        '—',
+        '—',
+        '—',
+        'Brak odcinków blatów kuchennych w bieżącym projekcie',
+        '—',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ],
+      false,
+      []
+    );
+    currentRow++;
+  } else {
+    countertopParts.forEach((part, idx) => {
+      const viyarMeta = resolvePartViyarMeta(part, project, calculation);
+      const cutoutsCount = part.countertopCutouts?.length ?? 0;
+      const edgeSummary = `${formatEdgeForSupplier(part.edgeD1Mm)}/${formatEdgeForSupplier(part.edgeD2Mm)}/${formatEdgeForSupplier(part.edgeS1Mm)}/${formatEdgeForSupplier(part.edgeS2Mm)}`;
+
+      const row = sheet.getRow(currentRow);
+      populateDataRow(
+        row,
+        [
+          idx + 1,
+          part.symbol,
+          part.moduleCode,
+          part.partName,
+          part.materialName,
+          viyarMeta.articleCode,
+          part.thicknessMm,
+          roundMm(part.lengthFinishedMm),
+          roundMm(part.widthFinishedMm),
+          roundMm(part.lengthCutMm),
+          roundMm(part.widthCutMm),
+          part.quantity,
+          edgeSummary,
+          cutoutsCount,
+          buildWorkshopNotes(part) || '—',
+        ],
+        idx % 2 === 1,
+        [1, 7, 8, 9, 10, 11, 12, 14]
+      );
+      currentRow++;
+    });
+  }
+
+  currentRow += 2;
+  addSectionTitleRow(
+    sheet,
+    currentRow,
+    12,
+    'B. WSPÓŁRZĘDNE WYCIĘĆ CNC (INDUKCJA / GAZ / ZLEW / EUROZŁĄCZE / UKOS 45°)'
+  );
+  currentRow++;
+
+  const cutoutHeaders = [
+    'Lp.',
+    'Odcinek blatu',
+    'Szafka',
+    'Rodzaj CNC',
+    'Opis / Urządzenie',
+    'Rola złącza',
+    'Środek X [mm]',
+    'Środek Z [mm]',
+    'Szer. wycięcia [mm]',
+    'Głęb. wycięcia [mm]',
+    'Podfrezowanie Flush [mm]',
+    'Gniazdo śruby [mm]',
+  ];
+  styleTableHeaderRow(sheet, currentRow, cutoutHeaders);
+  currentRow++;
+
+  const allCutouts: { part: CutlistPart; cutout: CountertopCncCutout }[] = [];
+  for (const part of countertopParts) {
+    for (const cutout of part.countertopCutouts ?? []) {
+      allCutouts.push({ part, cutout });
+    }
+  }
+
+  if (allCutouts.length === 0) {
+    const emptyRow = sheet.getRow(currentRow);
+    populateDataRow(
+      emptyRow,
+      [
+        '—',
+        '—',
+        '—',
+        'Brak wycięć CNC lub łączeń kątowych w blatach',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ],
+      false,
+      []
+    );
+    currentRow++;
+  } else {
+    allCutouts.forEach(({ part, cutout }, idx) => {
+      const kindPl =
+        cutout.kind === 'COOKTOP'
+          ? 'Płyta grzewcza'
+          : cutout.kind === 'SINK'
+            ? 'Zlewozmywak'
+            : 'Łączenie / Eurozłącze CNC';
+      const rolePl =
+        cutout.jointRole === 'FEMALE_POCKET'
+          ? 'Zamek żeński J-gniazdo'
+          : cutout.jointRole === 'MALE_TONGUE'
+            ? 'Pióro męskie (+naddatek)'
+            : cutout.jointRole === 'MITER_45_LEFT'
+              ? 'Ukos 45° lewy'
+              : cutout.jointRole === 'MITER_45_RIGHT'
+                ? 'Ukos 45° prawy'
+                : cutout.jointRole === 'INLINE_SPLICE'
+                  ? 'Łączenie proste na długość'
+                  : '—';
+
+      const boltLabel =
+        cutout.connectorBoltDepthMm !== undefined
+          ? `${roundMm(cutout.connectorBoltDepthMm)} mm${cutout.connectorBoltDepthMm <= 10 ? ' (K-TOP)' : ''}`
+          : '—';
+
+      const row = sheet.getRow(currentRow);
+      populateDataRow(
+        row,
+        [
+          idx + 1,
+          part.symbol,
+          cutout.moduleCode || part.moduleCode,
+          kindPl,
+          cutout.label,
+          rolePl,
+          roundMm(cutout.centerXMm),
+          roundMm(cutout.centerZMm),
+          roundMm(cutout.cutoutWidthMm),
+          roundMm(cutout.cutoutDepthMm),
+          cutout.flushStepMm && cutout.flushStepMm > 0 ? roundMm(cutout.flushStepMm) : '—',
+          boltLabel,
+        ],
+        idx % 2 === 1,
+        [1, 7, 8, 9, 10]
+      );
+      currentRow++;
+    });
+  }
+
+  autoFitWorksheetColumns(sheet, colCount, { minWidth: 10, maxWidth: 46, skipRows: [1, 2, 3] });
+}
+
+/* ==========================================================================
+   Sheet 7: Hurtownia e-Rozrys (Wiersz 1 = nagłówki hurtowni!)
    ========================================================================== */
 
 function buildSupplierErozrysSheet(

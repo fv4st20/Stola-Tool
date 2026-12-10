@@ -279,20 +279,30 @@ export const ExcelModal: React.FC<ExcelModalProps> = ({
     [calculation]
   );
 
-  // Automatyczny wybór domyślnego detalu do podglądu 2D CNC (najpierw skos lub frez BelViso, potem front z wierceniem Ø35)
+  // Uporządkowana lista detali do podglądu 2D CNC (najpierw blaty z wycięciami/Eurozłączem, skosy, frezy BelViso, reszta)
+  const orderedCncParts = useMemo(() => {
+    const score = (p: CutlistPart): number => {
+      if (p.category === 'COUNTERTOP' && (p.countertopCutouts?.length ?? 0) > 0) return 0;
+      if (p.category === 'COUNTERTOP') return 1;
+      if (p.bevel) return 2;
+      if (p.frontMillingProfile && p.frontMillingProfile !== 'FLAT') return 3;
+      if (p.hingeDrilling && p.hingeDrilling.cupCount > 0) return 4;
+      return 5;
+    };
+    return [...calculation.parts].sort((a, b) => score(a) - score(b));
+  }, [calculation.parts]);
+
+  // Automatyczny wybór domyślnego detalu do podglądu 2D CNC (najpierw blat CNC / skos / frez BelViso, potem front z Ø35)
   const activeDxfPreviewPart: CutlistPart | null = useMemo(() => {
-    if (calculation.parts.length === 0) return null;
+    if (orderedCncParts.length === 0) return null;
     if (selectedDxfPartId) {
-      const found = calculation.parts.find((p) => p.id === selectedDxfPartId);
+      const found = orderedCncParts.find((p) => p.id === selectedDxfPartId);
       if (found) return found;
     }
-    const candidate = calculation.parts.find(isPartCncContourCandidate);
+    const candidate = orderedCncParts.find(isPartCncContourCandidate);
     if (candidate) return candidate;
-    const drilled = calculation.parts.find(
-      (p) => p.hingeDrilling && p.hingeDrilling.cupCount > 0
-    );
-    return drilled ?? calculation.parts[0];
-  }, [calculation.parts, selectedDxfPartId]);
+    return orderedCncParts[0];
+  }, [orderedCncParts, selectedDxfPartId]);
 
   const existingRightmostEdges = useMemo(() => {
     let maxBaseX = 0;
@@ -861,7 +871,7 @@ export const ExcelModal: React.FC<ExcelModalProps> = ({
                   <div className="excel-sheet-list-header">
                     <span>
                       {supplierProfile === 'FULL_WORKBOOK'
-                        ? 'Arkusze w skoroszycie (7 zakładek)'
+                        ? `Arkusze w skoroszycie (${exportPreview.sheets.length} zakładek)`
                         : 'Parametry pliku CSV'}
                     </span>
                     <span className="tabular-nums">{activeProfileMeta.extension}</span>
@@ -1158,19 +1168,22 @@ export const ExcelModal: React.FC<ExcelModalProps> = ({
 
                   <div className="viyar-dxf-controls">
                     <select
-                      aria-label="Wybierz formatkę do podglądu CNC i eksportu DXF"
+                      aria-label="Wybierz formatkę lub blat do podglądu CNC i eksportu DXF"
                       className="select"
                       value={activeDxfPreviewPart?.id ?? ''}
                       onChange={(e) => setSelectedDxfPartId(e.target.value)}
                     >
-                      {calculation.parts.map((p) => {
-                        const tag = p.bevel
-                          ? ' [SKOS]'
-                          : p.frontMillingProfile && p.frontMillingProfile !== 'FLAT'
-                            ? ` [${p.frontMillingProfile}]`
-                            : p.hingeDrilling && p.hingeDrilling.cupCount > 0
-                              ? ` [Ø35×${p.hingeDrilling.cupCount}]`
-                              : '';
+                      {orderedCncParts.map((p) => {
+                        const tag =
+                          p.category === 'COUNTERTOP'
+                            ? ` [BLAT CNC${p.countertopCutouts?.length ? ` · ${p.countertopCutouts.length} obr.` : ''}]`
+                            : p.bevel
+                              ? ' [SKOS]'
+                              : p.frontMillingProfile && p.frontMillingProfile !== 'FLAT'
+                                ? ` [${p.frontMillingProfile}]`
+                                : p.hingeDrilling && p.hingeDrilling.cupCount > 0
+                                  ? ` [Ø35×${p.hingeDrilling.cupCount}]`
+                                  : '';
                         return (
                           <option key={p.id} value={p.id}>
                             {p.symbol} · {p.partName} ({p.lengthCutMm}×{p.widthCutMm} mm){tag}
@@ -1194,7 +1207,11 @@ export const ExcelModal: React.FC<ExcelModalProps> = ({
                   </div>
 
                   <div className="viyar-svg-legend">
-                    <span>Warstwy DXF: CONTOUR · DRILL_D35_H13 · GROOVE_HDF · MILLING_FRONT</span>
+                    <span>
+                      {activeDxfPreviewPart?.category === 'COUNTERTOP'
+                        ? 'Warstwy DXF: CONTOUR · CUTOUT_AGD · EUROJOINT_CNC'
+                        : 'Warstwy DXF: CONTOUR · DRILL_D35_H13 · GROOVE_HDF · MILLING_FRONT'}
+                    </span>
                     {activeDxfPreviewPart && (
                       <span className="tabular-nums">
                         {activeDxfPreviewPart.symbol}: {activeDxfPreviewPart.thicknessMm} mm
@@ -1221,10 +1238,10 @@ export const ExcelModal: React.FC<ExcelModalProps> = ({
                   </span>
                 </div>
                 <div className="viyar-guide-step">
-                  <strong>3. Skosy poddasza i frezowania (.dxf R12)</strong>
+                  <strong>3. Blaty CNC, skosy i frezy (.dxf R12)</strong>
                   <span>
-                    Dla frontów trapezowych pod skos oraz profili BelViso użyj w edytorze obróbki
-                    CNC funkcji Wczytaj kontur DXF (format AutoCAD R12 w milimetrach).
+                    Dla wycięć w blatach HPL (indukcja, zlew, Eurozłącze / 45°), frontów pod skos
+                    oraz profili BelViso użyj w CNC opcji Wczytaj kontur DXF (AutoCAD R12, mm).
                   </span>
                 </div>
               </div>
@@ -1711,6 +1728,24 @@ const ViyarPart2DSvgPreview: React.FC<{
     .map((pt) => `${sx(pt.x).toFixed(1)},${sy(pt.y).toFixed(1)}`)
     .join(' ');
 
+  const eurojointBanner = useMemo(() => {
+    if (bp.eurojointFeatures.length === 0) return '';
+    const first = bp.eurojointFeatures[0];
+    const roleLabel =
+      first.jointRole === 'FEMALE_POCKET'
+        ? 'Eurozłącze J-gniazdo'
+        : first.jointRole === 'MALE_TONGUE'
+          ? 'Eurozłącze pióro (+naddatek)'
+          : first.jointRole === 'MITER_45_LEFT' || first.jointRole === 'MITER_45_RIGHT'
+            ? 'Zacięcie 45° CNC'
+            : 'Łączenie proste CNC';
+    const boltTag =
+      first.connectorBoltDepthMm <= 10
+        ? `K-TOP 12 mm (h=${first.connectorBoltDepthMm} mm)`
+        : `Śruby L=150 (h=${first.connectorBoltDepthMm} mm)`;
+    return `${roleLabel} · ${boltTag}`;
+  }, [bp.eurojointFeatures]);
+
   return (
     <svg
       width={svgW}
@@ -1728,8 +1763,8 @@ const ViyarPart2DSvgPreview: React.FC<{
         strokeLinejoin="round"
       />
 
-      {/* Podświetlenie aktywnych obrzeży (D1 lewa/góra, S1 dół, S2 góra wg orientacji) */}
-      {part.edgeS1Mm > 0 && (
+      {/* Podświetlenie aktywnych obrzeży dla formatek meblowych */}
+      {!bp.isHorizontalSlab && part.edgeS1Mm > 0 && (
         <line
           x1={sx(0)}
           y1={sy(0)}
@@ -1739,7 +1774,7 @@ const ViyarPart2DSvgPreview: React.FC<{
           strokeWidth={2.6}
         />
       )}
-      {part.edgeD1Mm > 0 && (
+      {!bp.isHorizontalSlab && part.edgeD1Mm > 0 && (
         <line
           x1={sx(0)}
           y1={sy(0)}
@@ -1749,6 +1784,91 @@ const ViyarPart2DSvgPreview: React.FC<{
           strokeWidth={2.6}
         />
       )}
+
+      {/* Wycięcia CNC w blacie pod indukcję i zlew (CUTOUT_AGD) */}
+      {bp.agdCutouts.map((cut) => {
+        const innerPts = cut.vertices
+          .map((pt) => `${sx(pt.x).toFixed(1)},${sy(pt.y).toFixed(1)}`)
+          .join(' ');
+        const flushPts = cut.flushStepVertices
+          ?.map((pt) => `${sx(pt.x).toFixed(1)},${sy(pt.y).toFixed(1)}`)
+          .join(' ');
+        const cx = sx(cut.centerXMm);
+        const cy = sy(cut.centerYMm);
+        return (
+          <g key={cut.id}>
+            {flushPts && (
+              <polygon
+                points={flushPts}
+                fill="none"
+                stroke="#F59E0B"
+                strokeWidth={1.1}
+                strokeDasharray="3 2"
+              />
+            )}
+            <polygon
+              points={innerPts}
+              fill="rgba(229, 153, 52, 0.22)"
+              stroke="#E59934"
+              strokeWidth={1.5}
+              strokeLinejoin="round"
+            />
+            <text
+              x={cx}
+              y={cy - (cut.flushStepMm ? 3 : 0)}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fill="#F3F4F6"
+              fontSize="8.5"
+              fontFamily="JetBrains Mono, Consolas, monospace"
+            >
+              {cut.cutoutWidthMm}×{cut.cutoutDepthMm}
+            </text>
+            {cut.flushStepMm && cut.flushStepMm > 0 && (
+              <text
+                x={cx}
+                y={cy + 8}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fill="#F59E0B"
+                fontSize="7.5"
+                fontFamily="JetBrains Mono, Consolas, monospace"
+              >
+                Flush +{cut.flushStepMm} mm
+              </text>
+            )}
+          </g>
+        );
+      })}
+
+      {/* Zamki Eurozłącza CNC / Miter 45° oraz gniazda śrub ściągających (EUROJOINT_CNC) */}
+      {bp.eurojointFeatures.map((ej) => (
+        <g key={ej.id}>
+          {ej.pocketLines.map((seg, idx) => (
+            <line
+              key={`ej-l-${idx}`}
+              x1={sx(seg.x1)}
+              y1={sy(seg.y1)}
+              x2={sx(seg.x2)}
+              y2={sy(seg.y2)}
+              stroke="#38BDF8"
+              strokeWidth={1.5}
+              strokeDasharray="3 2"
+            />
+          ))}
+          {ej.boltCircles.map((circle, idx) => (
+            <circle
+              key={`ej-c-${idx}`}
+              cx={sx(circle.cx)}
+              cy={sy(circle.cy)}
+              r={Math.max(2.6, circle.radiusMm * scale)}
+              fill="rgba(56, 189, 248, 0.22)"
+              stroke="#38BDF8"
+              strokeWidth={1.2}
+            />
+          ))}
+        </g>
+      ))}
 
       {/* Nut pod plecy HDF (GROOVE_HDF) */}
       {bp.grooveLines.map((g, idx) => (
@@ -1822,7 +1942,7 @@ const ViyarPart2DSvgPreview: React.FC<{
         fontSize="10.5"
         fontFamily="JetBrains Mono, Consolas, monospace"
       >
-        Szer. {bp.widthMm} mm
+        {bp.isHorizontalSlab ? `Dł. blatu ${bp.widthMm} mm` : `Szer. ${bp.widthMm} mm`}
       </text>
       <text
         x={ox - 7}
@@ -1836,7 +1956,18 @@ const ViyarPart2DSvgPreview: React.FC<{
         {bp.heightMm}
       </text>
 
-      {part.bevel && (
+      {eurojointBanner ? (
+        <text
+          x={ox + drawW / 2}
+          y={oy - 8}
+          textAnchor="middle"
+          fill="#38BDF8"
+          fontSize="9.5"
+          fontFamily="JetBrains Mono, Consolas, monospace"
+        >
+          {eurojointBanner}
+        </text>
+      ) : part.bevel ? (
         <text
           x={ox + drawW / 2}
           y={oy - 8}
@@ -1847,7 +1978,7 @@ const ViyarPart2DSvgPreview: React.FC<{
         >
           ∠ {part.bevel.bevelAngleDeg}° (skos {part.bevel.slopedEdgeLengthMm} mm)
         </text>
-      )}
+      ) : null}
     </svg>
   );
 };

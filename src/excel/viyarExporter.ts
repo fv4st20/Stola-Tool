@@ -1,4 +1,5 @@
 import type {
+  CountertopCncCutout,
   CutlistPart,
   DecorId,
   EdgeThicknessMm,
@@ -6,6 +7,7 @@ import type {
   MaterialDecorSpec,
   ProjectCalculationResult,
   StolarzProject,
+  ViyarMaterialCategory,
 } from '../types/domain';
 import { formatBevelSummaryPl, roundMm, sanitizeFileNameSlug } from './supplierProfiles';
 
@@ -45,6 +47,8 @@ interface FallbackViyarSpec {
   edgeArticleCode: string;
   sheetLengthMm: number;
   sheetWidthMm: number;
+  category?: ViyarMaterialCategory;
+  recommendedEdgeMm?: EdgeThicknessMm;
   milling?: FrontMillingProfile;
 }
 
@@ -54,114 +58,136 @@ const FALLBACK_VIYAR_SPECS: Record<string, FallbackViyarSpec> = {
     edgeArticleCode: '91102',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   CASHMERE_MAT: {
     articleCode: '84219',
     edgeArticleCode: '94219',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   ANTHRACITE_MAT: {
     articleCode: '81540',
     edgeArticleCode: '91540',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   BLACK_MAT: {
     articleCode: '81905',
     edgeArticleCode: '91905',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   OAK_ARTISAN: {
     articleCode: '85527',
     edgeArticleCode: '95527',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   OAK_HALIFAX: {
     articleCode: '81180',
     edgeArticleCode: '91180',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   WALNUT_WARM: {
     articleCode: '83709',
     edgeArticleCode: '93709',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   HDF_RAW: {
     articleCode: '70301',
     edgeArticleCode: '0',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'HDF_BOARD',
   },
   MIRROR_SILVER: {
     articleCode: '60401',
     edgeArticleCode: '0',
     sheetLengthMm: 2550,
     sheetWidthMm: 1605,
+    category: 'GLASS_MIRROR',
   },
   LACOBEL_WHITE: {
     articleCode: '60415',
     edgeArticleCode: '0',
     sheetLengthMm: 2550,
     sheetWidthMm: 1605,
+    category: 'GLASS_MIRROR',
   },
   VIYAR_EGGER_W1000_ST9: {
     articleCode: '84100',
     edgeArticleCode: '94100',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   VIYAR_EGGER_U702_ST9: {
     articleCode: '84702',
     edgeArticleCode: '94702',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   VIYAR_EGGER_H1180_ST37: {
     articleCode: '84180',
     edgeArticleCode: '94180',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   VIYAR_EGGER_H3303_ST10: {
     articleCode: '84303',
     edgeArticleCode: '94303',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   VIYAR_KRONO_5527_SN: {
     articleCode: '85527',
     edgeArticleCode: '95527',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   VIYAR_KRONO_K003_PW: {
     articleCode: '85003',
     edgeArticleCode: '95003',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
   },
   VIYAR_AGT_SUPRAMAT_CASHMERE: {
     articleCode: '87301',
     edgeArticleCode: '97301',
     sheetLengthMm: 2750,
     sheetWidthMm: 1220,
+    category: 'ACRYLIC_AGT_FRONT',
+    recommendedEdgeMm: 1,
   },
   VIYAR_AGT_SUPRAMAT_WHITE: {
     articleCode: '87302',
     edgeArticleCode: '97302',
     sheetLengthMm: 2750,
     sheetWidthMm: 1220,
+    category: 'ACRYLIC_AGT_FRONT',
+    recommendedEdgeMm: 1,
   },
   VIYAR_BELVISO_MDF_MAT_WHITE: {
     articleCode: 'BV-MDF19-WHT',
     edgeArticleCode: '0',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'MDF_PAINTED_FRONT',
+    recommendedEdgeMm: 0,
     milling: 'FLAT',
   },
   VIYAR_BELVISO_JPULL_CASHMERE: {
@@ -169,6 +195,8 @@ const FALLBACK_VIYAR_SPECS: Record<string, FallbackViyarSpec> = {
     edgeArticleCode: '0',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'MDF_MILLED_FRONT',
+    recommendedEdgeMm: 0,
     milling: 'BELVISO_JPULL',
   },
   VIYAR_BELVISO_FRAME_ANTHRACITE: {
@@ -176,6 +204,8 @@ const FALLBACK_VIYAR_SPECS: Record<string, FallbackViyarSpec> = {
     edgeArticleCode: '0',
     sheetLengthMm: 2800,
     sheetWidthMm: 2070,
+    category: 'MDF_MILLED_FRONT',
+    recommendedEdgeMm: 0,
     milling: 'BELVISO_SHAKER_FRAME',
   },
   VIYAR_FENIX_NTM_BLACK: {
@@ -183,6 +213,151 @@ const FALLBACK_VIYAR_SPECS: Record<string, FallbackViyarSpec> = {
     edgeArticleCode: '99720',
     sheetLengthMm: 3050,
     sheetWidthMm: 1300,
+    category: 'COMPACT_FENIX',
+    recommendedEdgeMm: 1,
+  },
+  // V3: Fronty BelViso Folia PVC (Alfatherm Serica, drewno, ryflowane lamelowe — na gotowo bez odejmowania obrzeży)
+  VIYAR_BELVISO_PVC_SERICA_CASHMERE: {
+    articleCode: 'BV-PVC-SERICA-CSH',
+    edgeArticleCode: '0',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'PVC_FOIL_BELVISO',
+    recommendedEdgeMm: 0,
+    milling: 'FLAT',
+  },
+  VIYAR_BELVISO_PVC_SERICA_SAGE: {
+    articleCode: 'BV-PVC-SERICA-SAG',
+    edgeArticleCode: '0',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'PVC_FOIL_BELVISO',
+    recommendedEdgeMm: 0,
+    milling: 'FLAT',
+  },
+  VIYAR_BELVISO_PVC_OAK_CRAFT: {
+    articleCode: 'BV-PVC-OAK-CRF',
+    edgeArticleCode: '0',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'PVC_FOIL_BELVISO',
+    recommendedEdgeMm: 0,
+    milling: 'FLAT',
+  },
+  VIYAR_BELVISO_PVC_FLUTED_OAK: {
+    articleCode: 'BV-PVC-FLUTED-OAK',
+    edgeArticleCode: '0',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'PVC_FOIL_BELVISO',
+    recommendedEdgeMm: 0,
+    milling: 'BELVISO_FLUTED_LAMELLA',
+  },
+  VIYAR_BELVISO_PVC_FLUTED_CASHMERE: {
+    articleCode: 'BV-PVC-FLUTED-CSH',
+    edgeArticleCode: '0',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'PVC_FOIL_BELVISO',
+    recommendedEdgeMm: 0,
+    milling: 'BELVISO_FLUTED_LAMELLA',
+  },
+  // V3: Fronty BelViso Fornir naturalny i modyfikowany ALPI (z obrzeżem fornirowym 1 mm i słojem)
+  VIYAR_BELVISO_VENEER_OAK_NAT: {
+    articleCode: 'BV-VEN-OAK-19',
+    edgeArticleCode: 'VEN-EDGE-OAK22',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'NATURAL_VENEER_BELVISO',
+    recommendedEdgeMm: 1,
+    milling: 'BELVISO_VENETO_VENEER',
+  },
+  VIYAR_BELVISO_VENEER_WALNUT_AMER: {
+    articleCode: 'BV-VEN-WAL-19',
+    edgeArticleCode: 'VEN-EDGE-WAL22',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'NATURAL_VENEER_BELVISO',
+    recommendedEdgeMm: 1,
+    milling: 'BELVISO_VENETO_VENEER',
+  },
+  VIYAR_BELVISO_VENEER_ALPI_SMOKED: {
+    articleCode: 'BV-VEN-ALPI-19',
+    edgeArticleCode: 'VEN-EDGE-ALPI22',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'NATURAL_VENEER_BELVISO',
+    recommendedEdgeMm: 1,
+    milling: 'BELVISO_VENETO_VENEER',
+  },
+  // V3: Płyty strukturalne Cleaf (PUR 1 mm) oraz witryny BelViso Glass
+  VIYAR_CLEAF_SHERWOOD_OAK: {
+    articleCode: '96410',
+    edgeArticleCode: '97410',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
+    recommendedEdgeMm: 1,
+  },
+  VIYAR_CLEAF_PENELOPE_LINEN: {
+    articleCode: '96425',
+    edgeArticleCode: '97425',
+    sheetLengthMm: 2800,
+    sheetWidthMm: 2070,
+    category: 'LAMINATED_BOARD',
+    recommendedEdgeMm: 1,
+  },
+  VIYAR_BELVISO_GLASS_GRAPHITE: {
+    articleCode: 'BV-GLASS-ALU-GRF',
+    edgeArticleCode: '0',
+    sheetLengthMm: 2550,
+    sheetWidthMm: 1605,
+    category: 'BELVISO_ALU_GLASS',
+    recommendedEdgeMm: 0,
+    milling: 'BELVISO_ALU_GLASS_FRAME',
+  },
+  // V3: Blaty kuchenne HPL 38 mm i Kompakt HPL 12 mm
+  EGGER_HPL_38_OAK_HALIFAX: {
+    articleCode: 'BLAT-EGG-H1180-38',
+    edgeArticleCode: 'ABS-H1180-42x2',
+    sheetLengthMm: 4100,
+    sheetWidthMm: 600,
+    category: 'HPL_COUNTERTOP',
+  },
+  EGGER_HPL_38_CASHMERE: {
+    articleCode: 'BLAT-EGG-U702-38',
+    edgeArticleCode: 'ABS-U702-42x2',
+    sheetLengthMm: 4100,
+    sheetWidthMm: 600,
+    category: 'HPL_COUNTERTOP',
+  },
+  EGGER_HPL_38_BLACK_STONE: {
+    articleCode: 'BLAT-EGG-F206-38',
+    edgeArticleCode: 'ABS-F206-42x2',
+    sheetLengthMm: 4100,
+    sheetWidthMm: 600,
+    category: 'HPL_COUNTERTOP',
+  },
+  KRONO_HPL_38_OAK_ARTISAN: {
+    articleCode: 'BLAT-KRN-5527-38',
+    edgeArticleCode: 'ABS-5527-42x2',
+    sheetLengthMm: 4100,
+    sheetWidthMm: 600,
+    category: 'HPL_COUNTERTOP',
+  },
+  COMPACT_HPL_12_FENIX_BLACK: {
+    articleCode: 'BLAT-CMP-FENIX12-BLK',
+    edgeArticleCode: '0',
+    sheetLengthMm: 4100,
+    sheetWidthMm: 650,
+    category: 'HPL_COUNTERTOP',
+  },
+  COMPACT_HPL_12_MARBLE_WHITE: {
+    articleCode: 'BLAT-CMP-MARBLE12-WHT',
+    edgeArticleCode: '0',
+    sheetLengthMm: 4100,
+    sheetWidthMm: 650,
+    category: 'HPL_COUNTERTOP',
   },
 };
 
@@ -193,6 +368,9 @@ export interface ResolvedPartViyarMeta {
   sheetWidthMm: number;
   sheetSizeLabel: string;
   millingProfile: FrontMillingProfile;
+  viyarCategory: ViyarMaterialCategory;
+  isPvcFoilFinishedOnly: boolean;
+  isNaturalVeneer: boolean;
 }
 
 export function normalizeViyarExportOptions(
@@ -243,13 +421,18 @@ export function resolvePartViyarMeta(
     customSpec?.viyarEdgeArticleCode?.trim() ||
     fallback?.edgeArticleCode ||
     `ABS-${articleCode}`;
-  // Wyciągamy czysty kod artykułu obrzeża przed ewentualnym opisem w nawiasie
   const edgeArticleCode = rawEdgeCode.split(/\s*\(/)[0].trim() || rawEdgeCode;
 
   let sheetLengthMm =
-    summarySpec?.sheetLengthMm ?? customSpec?.sheetLengthMm ?? fallback?.sheetLengthMm ?? 2800;
+    summarySpec?.sheetLengthMm ??
+    customSpec?.sheetLengthMm ??
+    fallback?.sheetLengthMm ??
+    (part.category === 'COUNTERTOP' ? 4100 : 2800);
   let sheetWidthMm =
-    summarySpec?.sheetWidthMm ?? customSpec?.sheetWidthMm ?? fallback?.sheetWidthMm ?? 2070;
+    summarySpec?.sheetWidthMm ??
+    customSpec?.sheetWidthMm ??
+    fallback?.sheetWidthMm ??
+    (part.category === 'COUNTERTOP' ? (part.thicknessMm <= 14 ? 650 : 600) : 2070);
 
   if (part.sheetSizeLabel) {
     const parsedDims = parseSheetSizeLabel(part.sheetSizeLabel);
@@ -266,6 +449,24 @@ export function resolvePartViyarMeta(
     fallback?.milling ??
     'FLAT';
 
+  const inferredCategory: ViyarMaterialCategory =
+    customSpec?.viyarCategory ??
+    fallback?.category ??
+    (part.category === 'COUNTERTOP'
+      ? 'HPL_COUNTERTOP'
+      : part.decorId.includes('_PVC_')
+        ? 'PVC_FOIL_BELVISO'
+        : part.decorId.includes('_VENEER_')
+          ? 'NATURAL_VENEER_BELVISO'
+          : part.decorId.includes('_GLASS_')
+            ? 'BELVISO_ALU_GLASS'
+            : 'LAMINATED_BOARD');
+
+  const recEdge = customSpec?.recommendedEdgeMm ?? fallback?.recommendedEdgeMm;
+  const isPvcFoilFinishedOnly =
+    inferredCategory === 'PVC_FOIL_BELVISO' && (recEdge === undefined || recEdge === 0);
+  const isNaturalVeneer = inferredCategory === 'NATURAL_VENEER_BELVISO';
+
   return {
     articleCode,
     edgeArticleCode,
@@ -273,6 +474,9 @@ export function resolvePartViyarMeta(
     sheetWidthMm,
     sheetSizeLabel,
     millingProfile,
+    viyarCategory: inferredCategory,
+    isPvcFoilFinishedOnly,
+    isNaturalVeneer,
   };
 }
 
@@ -299,9 +503,39 @@ export function formatFrontMillingPl(profile?: FrontMillingProfile): string {
       return 'BelViso frez ramiak / Shaker';
     case 'BELVISO_MICRO_FRAME':
       return 'BelViso mikro-ramka obwodowa';
+    case 'BELVISO_FLUTED_LAMELLA':
+      return 'BelViso ryflowany lamelowy (BELVISO_FLUTED_LAMELLA)';
+    case 'BELVISO_VENETO_VENEER':
+      return 'BelViso fornir Veneto';
+    case 'BELVISO_ALU_GLASS_FRAME':
+      return 'BelViso Glass ramka aluminiowa';
     default:
       return '';
   }
+}
+
+export function formatCountertopCutoutSummaryPl(cutout: CountertopCncCutout): string {
+  if (cutout.kind === 'EUROJOINT') {
+    const rolePl =
+      cutout.jointRole === 'FEMALE_POCKET'
+        ? 'Zamek żeński J-gniazdo'
+        : cutout.jointRole === 'MALE_TONGUE'
+          ? 'Pióro męskie +naddatek'
+          : cutout.jointRole === 'MITER_45_LEFT' || cutout.jointRole === 'MITER_45_RIGHT'
+            ? 'Ukos narożny 45° CNC'
+            : cutout.jointRole === 'INLINE_SPLICE'
+              ? 'Łączenie proste na długość'
+              : 'Eurozłącze CNC';
+    const boltInfo = cutout.connectorBoltDepthMm
+      ? `, gniazda śrub h=${roundMm(cutout.connectorBoltDepthMm)} mm${cutout.connectorBoltDepthMm <= 10 ? ' (K-TOP 12 mm)' : ''}`
+      : '';
+    return `${rolePl} (${cutout.label}: X=${roundMm(cutout.centerXMm)}, ${roundMm(cutout.cutoutWidthMm)}×${roundMm(cutout.cutoutDepthMm)} mm${boltInfo})`;
+  }
+  const flushInfo =
+    cutout.flushStepMm && cutout.flushStepMm > 0
+      ? `, podfrezowanie na równo +${roundMm(cutout.flushStepMm)} mm`
+      : '';
+  return `${cutout.label} (X=${roundMm(cutout.centerXMm)}, Z=${roundMm(cutout.centerZMm)}, otwór ${roundMm(cutout.cutoutWidthMm)}×${roundMm(cutout.cutoutDepthMm)} mm${flushInfo})`;
 }
 
 /* ==========================================================================
@@ -371,35 +605,77 @@ export function generateViyarProjectXml(
     part: CutlistPart,
     meta: ResolvedPartViyarMeta
   ): number => {
-    if (!edgeMm || edgeMm <= 0) return 0;
+    if (meta.isPvcFoilFinishedOnly) return 0;
+    const effectiveEdgeMm: EdgeThicknessMm =
+      meta.isNaturalVeneer && (!edgeMm || edgeMm <= 0)
+        ? 1
+        : edgeMm;
+    if (!effectiveEdgeMm || effectiveEdgeMm <= 0) return 0;
+
     const bandWidth = getBandWidthForBoard(part.thicknessMm);
-    const bandArticle =
-      meta.edgeArticleCode && meta.edgeArticleCode !== '0'
-        ? `${meta.edgeArticleCode}-${edgeMm}`
-        : `ABS-${meta.articleCode}-${bandWidth}x${edgeMm}`;
-    const key = `${bandArticle}__${edgeMm}__${bandWidth}`;
+    let bandArticle: string;
+    let bandName: string;
+
+    if (meta.isNaturalVeneer) {
+      bandArticle =
+        meta.edgeArticleCode && meta.edgeArticleCode !== '0'
+          ? meta.edgeArticleCode
+          : `VEN-${meta.articleCode}-${bandWidth}x${effectiveEdgeMm}`;
+      bandName = `Obrzeże fornirowe ${part.materialName} ${bandWidth}×${effectiveEdgeMm} mm`;
+    } else {
+      bandArticle =
+        meta.edgeArticleCode && meta.edgeArticleCode !== '0'
+          ? `${meta.edgeArticleCode}-${effectiveEdgeMm}`
+          : `ABS-${meta.articleCode}-${bandWidth}x${effectiveEdgeMm}`;
+      bandName = `ABS ${part.materialName} ${bandWidth}×${effectiveEdgeMm} mm`;
+    }
+
+    const key = `${bandArticle}__${effectiveEdgeMm}__${bandWidth}`;
     const existing = bandMap.get(key);
     if (existing) return existing.id;
 
     const entry: BandMaterialEntry = {
       id: nextBandId++,
       article: bandArticle,
-      name: `ABS ${part.materialName} ${bandWidth}×${edgeMm} mm`,
-      thickness: edgeMm,
+      name: bandName,
+      thickness: effectiveEdgeMm,
       width: bandWidth,
     };
     bandMap.set(key, entry);
     return entry.id;
   };
 
-  // Pierwszy przebieg: rejestracja wszystkich unikalnych płyt i obrzeży
+  // Pierwszy przebieg: rejestracja wszystkich unikalnych płyt, blatów i obrzeży
   const resolvedPerPart = targetParts.map((part) => {
     const meta = resolvePartViyarMeta(part, project, calculation);
     const sheetId = ensureSheetMaterial(part, meta);
-    const topBandId = ensureBandMaterial(part.edgeD1Mm, part, meta);
-    const bottomBandId = ensureBandMaterial(part.edgeD2Mm, part, meta);
-    const leftBandId = ensureBandMaterial(part.edgeS1Mm, part, meta);
-    const rightBandId = ensureBandMaterial(part.edgeS2Mm, part, meta);
+
+    // Fronty w folii PVC BelViso zawsze na gotowo z 0 odjęć obrzeża; fornir naturalny zawsze z obrzeżem fornirowym
+    const d1Edge = meta.isPvcFoilFinishedOnly
+      ? 0
+      : meta.isNaturalVeneer && part.category === 'FRONT' && part.edgeD1Mm === 0
+        ? (1 as EdgeThicknessMm)
+        : part.edgeD1Mm;
+    const d2Edge = meta.isPvcFoilFinishedOnly
+      ? 0
+      : meta.isNaturalVeneer && part.category === 'FRONT' && part.edgeD2Mm === 0
+        ? (1 as EdgeThicknessMm)
+        : part.edgeD2Mm;
+    const s1Edge = meta.isPvcFoilFinishedOnly
+      ? 0
+      : meta.isNaturalVeneer && part.category === 'FRONT' && part.edgeS1Mm === 0
+        ? (1 as EdgeThicknessMm)
+        : part.edgeS1Mm;
+    const s2Edge = meta.isPvcFoilFinishedOnly
+      ? 0
+      : meta.isNaturalVeneer && part.category === 'FRONT' && part.edgeS2Mm === 0
+        ? (1 as EdgeThicknessMm)
+        : part.edgeS2Mm;
+
+    const topBandId = ensureBandMaterial(d1Edge, part, meta);
+    const bottomBandId = ensureBandMaterial(d2Edge, part, meta);
+    const leftBandId = ensureBandMaterial(s1Edge, part, meta);
+    const rightBandId = ensureBandMaterial(s2Edge, part, meta);
 
     return {
       part,
@@ -442,19 +718,35 @@ export function generateViyarProjectXml(
   resolvedPerPart.forEach((item, idx) => {
     const { part, meta, sheetId, topBandId, bottomBandId, leftBandId, rightBandId } = item;
     const detailId = idx + 1;
-    const detailLength =
-      effective.dimensionMode === 'FINISHED'
-        ? roundMm(part.lengthFinishedMm)
-        : roundMm(part.lengthCutMm);
-    const detailWidth =
-      effective.dimensionMode === 'FINISHED'
-        ? roundMm(part.widthFinishedMm)
-        : roundMm(part.widthCutMm);
-    const grainFlag = part.grainMode === 'NONE' ? '0' : '1';
+
+    // Dla BelViso PVC Folia (recommendedEdgeMm === 0) zawsze wymiar gotowy bez odejmowania obrzeży
+    const useFinished = meta.isPvcFoilFinishedOnly || effective.dimensionMode === 'FINISHED';
+    const detailLength = useFinished
+      ? roundMm(part.lengthFinishedMm)
+      : roundMm(part.lengthCutMm);
+    const detailWidth = useFinished
+      ? roundMm(part.widthFinishedMm)
+      : roundMm(part.widthCutMm);
+
+    // Dla forniru naturalnego BelViso zawsze wymuszamy ciągłość usłojenia grain="1"
+    const grainFlag = meta.isNaturalVeneer || part.grainMode !== 'NONE' ? '1' : '0';
+
+    const labelExtras: string[] = [];
+    if (meta.isPvcFoilFinishedOnly) {
+      labelExtras.push('BelViso PVC Folia (na gotowo)');
+    }
     const millingNote = formatFrontMillingPl(meta.millingProfile);
-    const detailLabel = millingNote
-      ? `${part.symbol} - ${part.partName} [${millingNote}]`
-      : `${part.symbol} - ${part.partName}`;
+    if (millingNote) {
+      labelExtras.push(millingNote);
+    }
+    if (meta.millingProfile && meta.millingProfile !== 'FLAT' && !millingNote.includes(meta.millingProfile)) {
+      labelExtras.push(meta.millingProfile);
+    }
+
+    const detailLabel =
+      labelExtras.length > 0
+        ? `${part.symbol} - ${part.partName} [${labelExtras.join(' | ')}]`
+        : `${part.symbol} - ${part.partName}`;
 
     lines.push(
       `      <detail id="${detailId}" material="${sheetId}" barcode="${escapeXmlAttr(part.symbol)}" amount="${part.quantity}" width="${detailLength}" height="${detailWidth}" multiplicity="1" grain="${grainFlag}" name="${escapeXmlAttr(detailLabel)}">`
@@ -537,7 +829,7 @@ function buildViyarDetailOperationXmlLines(
     }
   }
 
-  // 3. Ścięcie skośne naroża poddasza (type="cornerOperation" subtype="cut")
+  // 3. Ścięcie skośne naroża poddasza lub ukosu 45° blatu (type="cornerOperation" subtype="cut")
   if (options.includeBevels && part.bevel) {
     const bevel = part.bevel;
     let corner = 1;
@@ -565,6 +857,39 @@ function buildViyarDetailOperationXmlLines(
     ops.push(
       `          <operation id="${opId++}" type="cornerOperation" subtype="cut" corner="${corner}" x="${cutX}" y="${cutY}" angle="${roundMm(bevel.bevelAngleDeg)}" />`
     );
+  }
+
+  // 4. Obróbki CNC blatów HPL i Kompakt HPL (wycięcia pod indukcję/zlew oraz zamki Eurojoint / Miter 45°)
+  if (part.countertopCutouts && part.countertopCutouts.length > 0) {
+    for (const cutout of part.countertopCutouts) {
+      if (cutout.kind === 'EUROJOINT') {
+        const role = cutout.jointRole ?? 'FEMALE_POCKET';
+        const boltDepth = roundMm(
+          cutout.connectorBoltDepthMm ?? (part.thicknessMm <= 14 ? 8 : 22)
+        );
+        const connectorKind =
+          boltDepth <= 10 ? 'ITALIANA_FERRAMENTA_K_TOP_12MM' : 'EURO_BOLT_L150_22MM';
+
+        ops.push(
+          `          <operation id="${opId++}" type="eurojoint" subtype="${escapeXmlAttr(role.toLowerCase())}" role="${escapeXmlAttr(role)}" x="${roundMm(cutout.centerXMm)}" y="${roundMm(cutout.centerZMm)}" width="${roundMm(cutout.cutoutWidthMm)}" height="${roundMm(cutout.cutoutDepthMm)}" boltDepth="${boltDepth}" connector="${connectorKind}" label="${escapeXmlAttr(cutout.label)}" />`
+        );
+
+        // Jeśli złącze narożne to ukos 45° CNC ( a part.bevel nie dodał już cornerOperation), emitujemy również cornerOperation 45°
+        if (
+          !part.bevel &&
+          (role === 'MITER_45_LEFT' || role === 'MITER_45_RIGHT')
+        ) {
+          const miterCorner = role === 'MITER_45_LEFT' ? 1 : 2;
+          ops.push(
+            `          <operation id="${opId++}" type="cornerOperation" subtype="cut" corner="${miterCorner}" x="${detailWidth}" y="${detailWidth}" angle="45" />`
+          );
+        }
+      } else {
+        ops.push(
+          `          <operation id="${opId++}" type="cutout" subtype="${escapeXmlAttr(cutout.kind.toLowerCase())}" x="${roundMm(cutout.centerXMm)}" y="${roundMm(cutout.centerZMm)}" width="${roundMm(cutout.cutoutWidthMm)}" height="${roundMm(cutout.cutoutDepthMm)}" flushStep="${roundMm(cutout.flushStepMm ?? 0)}" module="${escapeXmlAttr(cutout.moduleCode)}" label="${escapeXmlAttr(cutout.label)}" />`
+        );
+      }
+    }
   }
 
   return ops;
@@ -634,23 +959,28 @@ export function buildViyarMaterialReadinessRows(
 
     for (const { part, meta } of bucket.parts) {
       totalPieces += part.quantity;
-      const lenMm =
-        effective.dimensionMode === 'FINISHED'
-          ? roundMm(part.lengthFinishedMm)
-          : roundMm(part.lengthCutMm);
-      const widMm =
-        effective.dimensionMode === 'FINISHED'
-          ? roundMm(part.widthFinishedMm)
-          : roundMm(part.widthCutMm);
+      const useFinished = meta.isPvcFoilFinishedOnly || effective.dimensionMode === 'FINISHED';
+      const lenMm = useFinished
+        ? roundMm(part.lengthFinishedMm)
+        : roundMm(part.lengthCutMm);
+      const widMm = useFinished
+        ? roundMm(part.widthFinishedMm)
+        : roundMm(part.widthCutMm);
 
       const grainLabel =
-        part.grainMode === 'LENGTH'
+        meta.isNaturalVeneer || part.grainMode === 'LENGTH'
           ? 'TAK'
           : part.grainMode === 'WIDTH'
             ? 'POPRZECZNIE'
             : 'NIE';
 
       const notesSegments: string[] = [];
+      if (meta.isPvcFoilFinishedOnly) {
+        notesSegments.push('BelViso PVC Folia (na gotowo)');
+      } else if (meta.isNaturalVeneer) {
+        notesSegments.push(`Fornir naturalny (obrzeże ${meta.edgeArticleCode})`);
+      }
+
       const millingPl = formatFrontMillingPl(meta.millingProfile);
       if (millingPl) notesSegments.push(millingPl);
       if (part.bevel && effective.includeBevels) {
@@ -666,16 +996,26 @@ export function buildViyarMaterialReadinessRows(
           `${part.hingeDrilling.cupCount}× Ø35×13 (${part.hingeDrilling.cupOffsetsFromBottomMm.map(roundMm).join(', ')} mm)`
         );
       }
+      if (part.countertopCutouts && part.countertopCutouts.length > 0) {
+        for (const c of part.countertopCutouts) {
+          notesSegments.push(formatCountertopCutoutSummaryPl(c));
+        }
+      }
       if (part.notes?.trim()) notesSegments.push(part.notes.trim());
+
+      const eD1 = meta.isPvcFoilFinishedOnly ? 0 : part.edgeD1Mm > 0 ? part.edgeD1Mm : 0;
+      const eD2 = meta.isPvcFoilFinishedOnly ? 0 : part.edgeD2Mm > 0 ? part.edgeD2Mm : 0;
+      const eS1 = meta.isPvcFoilFinishedOnly ? 0 : part.edgeS1Mm > 0 ? part.edgeS1Mm : 0;
+      const eS2 = meta.isPvcFoilFinishedOnly ? 0 : part.edgeS2Mm > 0 ? part.edgeS2Mm : 0;
 
       const rowCells: (string | number)[] = [
         lenMm,
         widMm,
         part.quantity,
-        part.edgeD1Mm > 0 ? part.edgeD1Mm : 0,
-        part.edgeD2Mm > 0 ? part.edgeD2Mm : 0,
-        part.edgeS1Mm > 0 ? part.edgeS1Mm : 0,
-        part.edgeS2Mm > 0 ? part.edgeS2Mm : 0,
+        eD1,
+        eD2,
+        eS1,
+        eS2,
         grainLabel,
         `${part.symbol} (${part.partName})`,
         meta.articleCode,
@@ -685,7 +1025,9 @@ export function buildViyarMaterialReadinessRows(
       csvLines.push(rowCells.map(escapeViyarCsvField).join(';'));
     }
 
-    const matSlug = sanitizeFileNameSlug(`${bucket.viyarCode}_${bucket.materialName}_${bucket.thicknessMm}mm`);
+    const matSlug = sanitizeFileNameSlug(
+      `${bucket.viyarCode}_${bucket.materialName}_${bucket.thicknessMm}mm`
+    );
     const dimTag = effective.dimensionMode === 'FINISHED' ? 'gotowy' : 'pilowy';
 
     results.push({
@@ -754,16 +1096,46 @@ export interface DrillCircle2DMm {
   depthMm: number;
 }
 
+export interface AgdCutoutLoop2DMm {
+  id: string;
+  kind: 'COOKTOP' | 'SINK';
+  label: string;
+  centerXMm: number;
+  centerYMm: number;
+  cutoutWidthMm: number;
+  cutoutDepthMm: number;
+  vertices: Point2DMm[];          // Zamknięty wielokąt z zaokrąglonymi narożami CNC
+  flushStepVertices?: Point2DMm[]; // Zewnętrzna półka podfrezowania dla płyt zlicowanych w kompakcie 12 mm
+  flushStepMm?: number;
+}
+
+export interface EurojointFeature2DMm {
+  id: string;
+  label: string;
+  jointRole: NonNullable<CountertopCncCutout['jointRole']> | 'EUROJOINT_POCKET';
+  connectorBoltDepthMm: number;
+  pocketLines: LineSegment2DMm[]; // Krawędzie zamka J / linii styku i kieszeni ściągaczy
+  boltCircles: DrillCircle2DMm[]; // Gniazda łbów/nakrętek ściągaczy (Ø35 / K-TOP)
+}
+
 export interface Part2DCncBlueprint {
+  isHorizontalSlab: boolean;
   widthMm: number;   // Oś pozioma X [mm]
   heightMm: number;  // Oś pionowa Y [mm]
-  contourVertices: Point2DMm[]; // Wielokąt zewnętrzny (zamknięty logicznie: ostatni -> pierwszy)
+  contourVertices: Point2DMm[];
   drillings35: DrillCircle2DMm[];
   grooveLines: LineSegment2DMm[];
   millingLines: LineSegment2DMm[];
+  agdCutouts: AgdCutoutLoop2DMm[];
+  eurojointFeatures: EurojointFeature2DMm[];
 }
 
 export function isPartCncContourCandidate(part: CutlistPart): boolean {
+  if (part.category === 'COUNTERTOP') {
+    return Boolean(
+      (part.countertopCutouts && part.countertopCutouts.length > 0) || part.bevel
+    );
+  }
   return (
     Boolean(part.bevel) ||
     (Boolean(part.frontMillingProfile) && part.frontMillingProfile !== 'FLAT')
@@ -774,6 +1146,10 @@ export function computePart2DCncBlueprint(
   part: CutlistPart,
   dimensionMode: 'CUT' | 'FINISHED' = 'CUT'
 ): Part2DCncBlueprint {
+  if (part.category === 'COUNTERTOP') {
+    return computeCountertop2DBlueprint(part, dimensionMode);
+  }
+
   const heightMm = Math.max(
     10,
     roundMm(dimensionMode === 'FINISHED' ? part.lengthFinishedMm : part.lengthCutMm)
@@ -822,7 +1198,6 @@ export function computePart2DCncBlueprint(
       const slopeRunX = clampMm(roundMm(runRaw * scaleX), 1, widthMm);
 
       if (hLeft <= hRight) {
-        // Skos opada w lewo
         const hasFlatRightTop = slopeRunX < widthMm - 1;
         const pts: Point2DMm[] = [
           { x: 0, y: 0 },
@@ -837,7 +1212,6 @@ export function computePart2DCncBlueprint(
         }
         contourVertices = dedupeConsecutivePoints(pts);
       } else {
-        // Skos opada w prawo
         const hasFlatLeftTop = slopeRunX < widthMm - 1;
         const pts: Point2DMm[] = [
           { x: 0, y: 0 },
@@ -894,7 +1268,7 @@ export function computePart2DCncBlueprint(
     }
   }
 
-  // Wewnętrzne frezowania frontów BelViso (J-Pull, Shaker, Mikro-ramka)
+  // Wewnętrzne frezowania frontów BelViso (J-Pull, Shaker, Mikro-ramka, Ryflowane lamelowe, Ramka Alu Glass)
   const millingLines: LineSegment2DMm[] = [];
   if (part.frontMillingProfile === 'BELVISO_JPULL' && heightMm > 60) {
     const yLower = roundMm(heightMm - 38);
@@ -905,11 +1279,17 @@ export function computePart2DCncBlueprint(
     );
   } else if (
     (part.frontMillingProfile === 'BELVISO_SHAKER_FRAME' ||
-      part.frontMillingProfile === 'BELVISO_MICRO_FRAME') &&
-    widthMm > 150 &&
-    heightMm > 150
+      part.frontMillingProfile === 'BELVISO_MICRO_FRAME' ||
+      part.frontMillingProfile === 'BELVISO_ALU_GLASS_FRAME') &&
+    widthMm > 120 &&
+    heightMm > 120
   ) {
-    const frameInset = part.frontMillingProfile === 'BELVISO_SHAKER_FRAME' ? 65 : 18;
+    const frameInset =
+      part.frontMillingProfile === 'BELVISO_SHAKER_FRAME'
+        ? 65
+        : part.frontMillingProfile === 'BELVISO_ALU_GLASS_FRAME'
+          ? 45
+          : 18;
     if (widthMm > frameInset * 2 + 20 && heightMm > frameInset * 2 + 20) {
       const xMin = frameInset;
       const xMax = roundMm(widthMm - frameInset);
@@ -932,16 +1312,283 @@ export function computePart2DCncBlueprint(
         { x1: xMin, y1: yMaxLeft, x2: xMin, y2: yMin }
       );
     }
+  } else if (part.frontMillingProfile === 'BELVISO_FLUTED_LAMELLA' && widthMm > 60) {
+    // Pionowe ryflowanie lamelowe co 28 mm
+    const pitch = 28;
+    for (let fx = pitch; fx < widthMm - 10; fx += pitch) {
+      millingLines.push({ x1: roundMm(fx), y1: 6, x2: roundMm(fx), y2: roundMm(heightMm - 6) });
+    }
   }
 
   return {
+    isHorizontalSlab: false,
     widthMm,
     heightMm,
     contourVertices,
     drillings35,
     grooveLines,
     millingLines,
+    agdCutouts: [],
+    eurojointFeatures: [],
   };
+}
+
+function computeCountertop2DBlueprint(
+  part: CutlistPart,
+  dimensionMode: 'CUT' | 'FINISHED'
+): Part2DCncBlueprint {
+  // W rzucie górnym blatu: X = długość blatu (0..slabLen), Y = głębokość blatu (0 = krawędź przednia postforming, slabDepth = ściana tylna)
+  const slabLen = Math.max(
+    100,
+    roundMm(dimensionMode === 'FINISHED' ? part.lengthFinishedMm : part.lengthCutMm)
+  );
+  const slabDepth = Math.max(
+    100,
+    roundMm(dimensionMode === 'FINISHED' ? part.widthFinishedMm : part.widthCutMm)
+  );
+
+  const cutouts = part.countertopCutouts ?? [];
+  const defaultBoltDepth = part.thicknessMm <= 14 ? 8 : 22;
+
+  // Sprawdzamy modyfikatory obrysu zewnętrznego blatu: ukosy narożne 45° oraz gniazda żeńskie J-notch Eurozłącza
+  const hasMiterLeft = cutouts.some(
+    (c) => c.kind === 'EUROJOINT' && c.jointRole === 'MITER_45_LEFT'
+  );
+  const hasMiterRight = cutouts.some(
+    (c) => c.kind === 'EUROJOINT' && c.jointRole === 'MITER_45_RIGHT'
+  );
+  const femaleNotches = cutouts
+    .filter((c) => c.kind === 'EUROJOINT' && c.jointRole === 'FEMALE_POCKET')
+    .sort((a, b) => a.centerXMm - b.centerXMm);
+
+  const frontEdgePts: Point2DMm[] = [];
+  const startXFront = hasMiterLeft ? Math.min(slabLen - 20, slabDepth) : 0;
+  const endXFront = hasMiterRight ? Math.max(startXFront + 20, slabLen - slabDepth) : slabLen;
+
+  frontEdgePts.push({ x: roundMm(startXFront), y: 0 });
+
+  for (const notch of femaleNotches) {
+    const notchInset = clampMm(roundMm(notch.cutoutDepthMm || 10), 4, 45);
+    const halfW = Math.max(20, (notch.cutoutWidthMm || slabDepth) / 2);
+    const nx0 = clampMm(roundMm(notch.centerXMm - halfW), startXFront, endXFront);
+    const nx1 = clampMm(roundMm(notch.centerXMm + halfW), startXFront, endXFront);
+    if (nx1 - nx0 >= 10) {
+      frontEdgePts.push(
+        { x: nx0, y: 0 },
+        { x: nx0, y: notchInset },
+        { x: nx1, y: notchInset },
+        { x: nx1, y: 0 }
+      );
+    }
+  }
+
+  frontEdgePts.push({ x: roundMm(endXFront), y: 0 });
+
+  const contourVertices = dedupeConsecutivePoints([
+    ...frontEdgePts,
+    { x: slabLen, y: slabDepth },
+    { x: 0, y: slabDepth },
+  ]);
+
+  const agdCutouts: AgdCutoutLoop2DMm[] = [];
+  const eurojointFeatures: EurojointFeature2DMm[] = [];
+
+  for (const c of cutouts) {
+    if (c.kind === 'COOKTOP' || c.kind === 'SINK') {
+      const cx = clampMm(roundMm(c.centerXMm), 30, slabLen - 30);
+      // centerZMm od ściany tylnej (0) do przodu (slabDepth) -> cadY = slabDepth - centerZMm
+      const cy = clampMm(roundMm(slabDepth - c.centerZMm), 30, slabDepth - 30);
+      const w = Math.max(40, roundMm(c.cutoutWidthMm));
+      const d = Math.max(40, roundMm(c.cutoutDepthMm));
+      const cornerR = Math.min(10, Math.round(Math.min(w, d) * 0.04));
+
+      const vertices = buildRoundedRectPolygon(cx, cy, w, d, cornerR);
+      let flushStepVertices: Point2DMm[] | undefined;
+      if (c.flushStepMm && c.flushStepMm > 0) {
+        const step = roundMm(c.flushStepMm);
+        flushStepVertices = buildRoundedRectPolygon(
+          cx,
+          cy,
+          roundMm(w + step * 2),
+          roundMm(d + step * 2),
+          roundMm(cornerR + 2)
+        );
+      }
+
+      agdCutouts.push({
+        id: c.id,
+        kind: c.kind,
+        label: c.label,
+        centerXMm: cx,
+        centerYMm: cy,
+        cutoutWidthMm: w,
+        cutoutDepthMm: d,
+        vertices,
+        flushStepVertices,
+        flushStepMm: c.flushStepMm,
+      });
+    } else if (c.kind === 'EUROJOINT') {
+      const role = c.jointRole ?? 'FEMALE_POCKET';
+      const boltDepth = roundMm(c.connectorBoltDepthMm ?? defaultBoltDepth);
+      const pocketLines: LineSegment2DMm[] = [];
+      const boltCircles: DrillCircle2DMm[] = [];
+      const boltR = boltDepth <= 10 ? 12.5 : 17.5; // K-TOP Ø25 vs Quick/Euro Ø35
+
+      if (role === 'MITER_45_LEFT') {
+        // 3 kieszenie ściągaczy prostopadłe do przekątnej 45° (od (slabDepth,0) do (0,slabDepth))
+        for (const t of [0.24, 0.52, 0.8]) {
+          const mx = slabDepth * (1 - t);
+          const my = slabDepth * t;
+          const dx = 34;
+          const dy = 34;
+          pocketLines.push({
+            x1: roundMm(mx),
+            y1: roundMm(my),
+            x2: roundMm(mx + dx),
+            y2: roundMm(my + dy),
+          });
+          boltCircles.push({
+            cx: roundMm(mx + dx),
+            cy: roundMm(my + dy),
+            radiusMm: boltR,
+            depthMm: boltDepth,
+          });
+        }
+      } else if (role === 'MITER_45_RIGHT') {
+        for (const t of [0.24, 0.52, 0.8]) {
+          const mx = slabLen - slabDepth * (1 - t);
+          const my = slabDepth * t;
+          const dx = -34;
+          const dy = 34;
+          pocketLines.push({
+            x1: roundMm(mx),
+            y1: roundMm(my),
+            x2: roundMm(mx + dx),
+            y2: roundMm(my + dy),
+          });
+          boltCircles.push({
+            cx: roundMm(mx + dx),
+            cy: roundMm(my + dy),
+            radiusMm: boltR,
+            depthMm: boltDepth,
+          });
+        }
+      } else if (role === 'FEMALE_POCKET') {
+        // Zamek żeński J-gniazdo na krawędzi przedniej + 3 pionowe kieszenie śrub od gniazda w głąb blatu
+        const inset = clampMm(roundMm(c.cutoutDepthMm || 10), 4, 45);
+        const halfW = Math.max(30, (c.cutoutWidthMm || slabDepth) / 2);
+        const nx0 = clampMm(roundMm(c.centerXMm - halfW), 0, slabLen);
+        const nx1 = clampMm(roundMm(c.centerXMm + halfW), 0, slabLen);
+        pocketLines.push(
+          { x1: nx0, y1: 0, x2: nx0, y2: inset },
+          { x1: nx0, y1: inset, x2: nx1, y2: inset },
+          { x1: nx1, y1: inset, x2: nx1, y2: 0 }
+        );
+        for (const frac of [0.22, 0.5, 0.78]) {
+          const bx = roundMm(nx0 + (nx1 - nx0) * frac);
+          const byEnd = clampMm(roundMm(inset + 68), 25, slabDepth - 25);
+          pocketLines.push({ x1: bx, y1: inset, x2: bx, y2: byEnd });
+          boltCircles.push({
+            cx: bx,
+            cy: byEnd,
+            radiusMm: boltR,
+            depthMm: boltDepth,
+          });
+        }
+      } else {
+        // MALE_TONGUE lub INLINE_SPLICE — czoło styku (lewe lub prawe / środek) + 3 poziome kieszenie śrub ściągających
+        const isLeftEnd = c.centerXMm <= slabLen * 0.5;
+        const seamX =
+          role === 'INLINE_SPLICE'
+            ? clampMm(roundMm(c.centerXMm), 10, slabLen - 10)
+            : isLeftEnd
+              ? 0
+              : slabLen;
+        const dir = seamX <= slabLen * 0.5 ? 1 : -1;
+        const tongueStep = clampMm(roundMm(c.cutoutWidthMm || 10), 4, 30);
+
+        if (role === 'MALE_TONGUE') {
+          // Podcięcie kontrbiegu J pod promień postformingu (na przednich 25 mm głębokości)
+          pocketLines.push(
+            { x1: seamX, y1: 24, x2: roundMm(seamX + dir * tongueStep), y2: 24 },
+            { x1: roundMm(seamX + dir * tongueStep), y1: 0, x2: roundMm(seamX + dir * tongueStep), y2: 24 }
+          );
+        } else {
+          pocketLines.push({ x1: seamX, y1: 0, x2: seamX, y2: slabDepth });
+        }
+
+        for (const yFrac of [0.2, 0.5, 0.8]) {
+          const by = roundMm(slabDepth * yFrac);
+          const bxEnd = clampMm(roundMm(seamX + dir * 72), 20, slabLen - 20);
+          pocketLines.push({ x1: seamX, y1: by, x2: bxEnd, y2: by });
+          boltCircles.push({
+            cx: bxEnd,
+            cy: by,
+            radiusMm: boltR,
+            depthMm: boltDepth,
+          });
+        }
+      }
+
+      eurojointFeatures.push({
+        id: c.id,
+        label: c.label,
+        jointRole: role,
+        connectorBoltDepthMm: boltDepth,
+        pocketLines,
+        boltCircles,
+      });
+    }
+  }
+
+  return {
+    isHorizontalSlab: true,
+    widthMm: slabLen,
+    heightMm: slabDepth,
+    contourVertices,
+    drillings35: [],
+    grooveLines: [],
+    millingLines: [],
+    agdCutouts,
+    eurojointFeatures,
+  };
+}
+
+function buildRoundedRectPolygon(
+  cx: number,
+  cy: number,
+  widthMm: number,
+  depthMm: number,
+  radiusMm: number
+): Point2DMm[] {
+  const hw = widthMm / 2;
+  const hd = depthMm / 2;
+  const r = Math.max(0, Math.min(radiusMm, hw * 0.4, hd * 0.4));
+  const x0 = cx - hw;
+  const x1 = cx + hw;
+  const y0 = cy - hd;
+  const y1 = cy + hd;
+
+  if (r < 1) {
+    return [
+      { x: roundMm(x0), y: roundMm(y0) },
+      { x: roundMm(x1), y: roundMm(y0) },
+      { x: roundMm(x1), y: roundMm(y1) },
+      { x: roundMm(x0), y: roundMm(y1) },
+    ];
+  }
+
+  // 8-wierzchołkowy zamknięty wielokąt CNC z fazowanymi/zaokrąglonymi narożami freza
+  return [
+    { x: roundMm(x0 + r), y: roundMm(y0) },
+    { x: roundMm(x1 - r), y: roundMm(y0) },
+    { x: roundMm(x1), y: roundMm(y0 + r) },
+    { x: roundMm(x1), y: roundMm(y1 - r) },
+    { x: roundMm(x1 - r), y: roundMm(y1) },
+    { x: roundMm(x0 + r), y: roundMm(y1) },
+    { x: roundMm(x0), y: roundMm(y1 - r) },
+    { x: roundMm(x0), y: roundMm(y0 + r) },
+  ];
 }
 
 export function generatePartDxfR12(part: CutlistPart): string {
@@ -976,6 +1623,8 @@ export function generatePartDxfR12(part: CutlistPart): string {
     { name: 'DRILL_D35_H13', color: 1 },
     { name: 'GROOVE_HDF', color: 3 },
     { name: 'MILLING_FRONT', color: 5 },
+    { name: 'CUTOUT_AGD', color: 6 },
+    { name: 'EUROJOINT_CNC', color: 4 },
     { name: 'ANNOTATIONS', color: 2 },
   ];
 
@@ -1011,13 +1660,16 @@ export function generatePartDxfR12(part: CutlistPart): string {
     pushPair(31, fmtDxfCoord(0));
   };
 
+  const emitClosedLoop = (layer: string, pts: Point2DMm[]) => {
+    for (let i = 0; i < pts.length; i++) {
+      const p1 = pts[i];
+      const p2 = pts[(i + 1) % pts.length];
+      emitLine(layer, p1.x, p1.y, p2.x, p2.y);
+    }
+  };
+
   // 1. Zamknięty wielokąt konturu zewnętrznego na warstwie CONTOUR
-  const verts = bp.contourVertices;
-  for (let i = 0; i < verts.length; i++) {
-    const p1 = verts[i];
-    const p2 = verts[(i + 1) % verts.length];
-    emitLine('CONTOUR', p1.x, p1.y, p2.x, p2.y);
-  }
+  emitClosedLoop('CONTOUR', bp.contourVertices);
 
   // 2. Otwory puszkowe Ø35 x 13 mm (CIRCLE R=17.5) na warstwie DRILL_D35_H13
   for (const hole of bp.drillings35) {
@@ -1039,14 +1691,54 @@ export function generatePartDxfR12(part: CutlistPart): string {
     emitLine('MILLING_FRONT', seg.x1, seg.y1, seg.x2, seg.y2);
   }
 
-  // 5. Etykieta identyfikacyjna na warstwie ANNOTATIONS
+  // 5. Wycięcia CNC w blacie pod płytę indukcyjną i zlew na warstwie CUTOUT_AGD
+  for (const cutout of bp.agdCutouts) {
+    emitClosedLoop('CUTOUT_AGD', cutout.vertices);
+    if (cutout.flushStepVertices && cutout.flushStepVertices.length >= 3) {
+      emitClosedLoop('CUTOUT_AGD', cutout.flushStepVertices);
+    }
+  }
+
+  // 6. Zamki Eurozłącza CNC / Miter 45° oraz gniazda śrub ściągających (22 mm vs K-TOP 8 mm) na warstwie EUROJOINT_CNC
+  for (const ej of bp.eurojointFeatures) {
+    for (const seg of ej.pocketLines) {
+      emitLine('EUROJOINT_CNC', seg.x1, seg.y1, seg.x2, seg.y2);
+    }
+    for (const pocket of ej.boltCircles) {
+      pushPair(0, 'CIRCLE');
+      pushPair(8, 'EUROJOINT_CNC');
+      pushPair(10, fmtDxfCoord(pocket.cx));
+      pushPair(20, fmtDxfCoord(pocket.cy));
+      pushPair(30, fmtDxfCoord(0));
+      pushPair(40, fmtDxfCoord(pocket.radiusMm));
+    }
+    pushPair(0, 'TEXT');
+    pushPair(8, 'EUROJOINT_CNC');
+    pushPair(10, fmtDxfCoord(ej.boltCircles[0]?.cx ?? 20));
+    pushPair(20, fmtDxfCoord(ej.boltCircles[0]?.cy ?? 20));
+    pushPair(30, fmtDxfCoord(0));
+    pushPair(40, fmtDxfCoord(10));
+    pushPair(
+      1,
+      sanitizeAsciiDxfText(
+        `${ej.jointRole} H=${ej.connectorBoltDepthMm}mm ${ej.connectorBoltDepthMm <= 10 ? 'K-TOP' : 'L150'}`
+      )
+    );
+  }
+
+  // 7. Etykieta identyfikacyjna na warstwie ANNOTATIONS
   pushPair(0, 'TEXT');
   pushPair(8, 'ANNOTATIONS');
   pushPair(10, fmtDxfCoord(Math.min(20, bp.widthMm * 0.1)));
   pushPair(20, fmtDxfCoord(Math.min(20, bp.heightMm * 0.1)));
   pushPair(30, fmtDxfCoord(0));
   pushPair(40, fmtDxfCoord(12));
-  pushPair(1, sanitizeAsciiDxfText(`${part.symbol} ${bp.heightMm}x${bp.widthMm}x${part.thicknessMm}mm`));
+  pushPair(
+    1,
+    sanitizeAsciiDxfText(
+      `${part.symbol} ${bp.isHorizontalSlab ? `${bp.widthMm}x${bp.heightMm}` : `${bp.heightMm}x${bp.widthMm}`}x${part.thicknessMm}mm`
+    )
+  );
 
   pushPair(0, 'ENDSEC');
   pushPair(0, 'EOF');
@@ -1065,6 +1757,7 @@ export interface GeneratedPartDxfEntry {
   hasMilling: boolean;
   hasDrilling: boolean;
   hasGroove: boolean;
+  hasCountertopCnc: boolean;
 }
 
 export function generateAllNonRectAndMilledDxfs(
@@ -1084,6 +1777,9 @@ export function generateAllNonRectAndMilledDxfs(
       hasMilling: Boolean(part.frontMillingProfile && part.frontMillingProfile !== 'FLAT'),
       hasDrilling: Boolean(part.hingeDrilling && part.hingeDrilling.cupCount > 0),
       hasGroove: Boolean(part.groove),
+      hasCountertopCnc:
+        part.category === 'COUNTERTOP' &&
+        Boolean(part.countertopCutouts && part.countertopCutouts.length > 0),
     };
   });
 }

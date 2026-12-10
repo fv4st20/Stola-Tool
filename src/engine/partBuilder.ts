@@ -16,6 +16,7 @@ import {
   PartCategory,
   PartGrooveSpec,
   StolarzProject,
+  CountertopCncCutout,
 } from '../types/domain';
 import { getDecorSpec } from './decorCatalog';
 
@@ -82,6 +83,11 @@ export interface CreatePartInput {
   hingeDrilling?: HingeDrillingSpec;
   groove?: PartGrooveSpec;
   frontMillingProfile?: FrontMillingProfile;
+  countertopCutouts?: CountertopCncCutout[];
+  viyarArticleCodeOverride?: string;
+  viyarEdgeCodeOverride?: string;
+  materialNameOverride?: string;
+  sheetSizeLabelOverride?: string;
   notes?: string;
 }
 
@@ -90,19 +96,22 @@ export interface ModuleCalcAccumulator {
   hardware: HardwareItem[];
   warnings: EngineeringWarning[];
   customDecors?: MaterialDecorSpec[];
+  idNamespace: string;
   partSeq: number;
   hwSeq: number;
   warnSeq: number;
 }
 
 export function createModuleAccumulator(
-  customDecors?: MaterialDecorSpec[]
+  customDecors?: MaterialDecorSpec[],
+  idNamespace = ''
 ): ModuleCalcAccumulator {
   return {
     parts: [],
     hardware: [],
     warnings: [],
     customDecors,
+    idNamespace,
     partSeq: 0,
     hwSeq: 0,
     warnSeq: 0,
@@ -168,16 +177,37 @@ export function addPart(
   const lengthFin = round1(Math.max(1, input.lengthFinishedMm));
   const widthFin = round1(Math.max(1, input.widthFinishedMm));
 
-  const edgeD1: EdgeThicknessMm = input.edgeD1Mm ?? 0;
-  const edgeD2: EdgeThicknessMm = input.edgeD2Mm ?? 0;
-  const edgeS1: EdgeThicknessMm = input.edgeS1Mm ?? 0;
-  const edgeS2: EdgeThicknessMm = input.edgeS2Mm ?? 0;
+  const decorSpec = getDecorSpec(input.decorId, acc.customDecors);
+
+  // ViyarPro BelViso foil / glass / veneer edge rules:
+  // - PVC_FOIL_BELVISO & BELVISO_ALU_GLASS are vacuum-wrapped / alu-framed -> 0 mm edge subtraction (finished size!)
+  // - NATURAL_VENEER_BELVISO defaults to 1.0 mm natural veneer edge band unless explicitly overridden on the module
+  const isPvcFoilOrAluGlassFront =
+    input.category === 'FRONT' &&
+    (decorSpec.viyarCategory === 'PVC_FOIL_BELVISO' ||
+      decorSpec.viyarCategory === 'BELVISO_ALU_GLASS');
+  const isNaturalVeneerFrontAuto =
+    input.category === 'FRONT' &&
+    decorSpec.viyarCategory === 'NATURAL_VENEER_BELVISO' &&
+    input.module.joineryOverrides?.frontEdgeMm === undefined;
+
+  const resolveFrontEdge = (rawEdge: EdgeThicknessMm | undefined): EdgeThicknessMm => {
+    const base = rawEdge ?? 0;
+    if (isPvcFoilOrAluGlassFront) return 0;
+    if (isNaturalVeneerFrontAuto && base > 0) {
+      return decorSpec.recommendedEdgeMm ?? 1;
+    }
+    return base;
+  };
+
+  const edgeD1: EdgeThicknessMm = resolveFrontEdge(input.edgeD1Mm);
+  const edgeD2: EdgeThicknessMm = resolveFrontEdge(input.edgeD2Mm);
+  const edgeS1: EdgeThicknessMm = resolveFrontEdge(input.edgeS1Mm);
+  const edgeS2: EdgeThicknessMm = resolveFrontEdge(input.edgeS2Mm);
 
   // Exact Edge Subtraction Law
   const lengthCutMm = round1(Math.max(0, lengthFin - edgeS1 - edgeS2));
   const widthCutMm = round1(Math.max(0, widthFin - edgeD1 - edgeD2));
-
-  const decorSpec = getDecorSpec(input.decorId, acc.customDecors);
   let resolvedGrain: GrainMode = input.grainMode ?? 'NONE';
   if (input.grainMode === undefined) {
     if (
@@ -217,14 +247,18 @@ export function addPart(
 
   const hasActiveEdgeTape =
     edgeD1 > 0 || edgeD2 > 0 || edgeS1 > 0 || edgeS2 > 0;
-  const isPaintedOrMilledMdf =
+  const isPaintedOrMilledOrWrappedFront =
     decorSpec.viyarCategory === 'MDF_PAINTED_FRONT' ||
-    decorSpec.viyarCategory === 'MDF_MILLED_FRONT';
+    decorSpec.viyarCategory === 'MDF_MILLED_FRONT' ||
+    decorSpec.viyarCategory === 'PVC_FOIL_BELVISO' ||
+    decorSpec.viyarCategory === 'BELVISO_ALU_GLASS';
 
   const viyarEdgeCode =
-    hasActiveEdgeTape || (input.category === 'FRONT' && isPaintedOrMilledMdf)
+    input.viyarEdgeCodeOverride ??
+    (hasActiveEdgeTape ||
+    (input.category === 'FRONT' && isPaintedOrMilledOrWrappedFront)
       ? decorSpec.viyarEdgeArticleCode
-      : undefined;
+      : undefined);
 
   const frontMillingProfile: FrontMillingProfile | undefined =
     input.category === 'FRONT'
@@ -233,10 +267,12 @@ export function addPart(
 
   const sheetL = decorSpec.sheetLengthMm ?? 2800;
   const sheetW = decorSpec.sheetWidthMm ?? 2070;
-  const sheetSizeLabel = `${sheetL}×${sheetW}`;
+  const sheetSizeLabel = input.sheetSizeLabelOverride ?? `${sheetL}×${sheetW}`;
+
+  const nsPrefix = acc.idNamespace ? `-${acc.idNamespace}` : '';
 
   const part: CutlistPart = {
-    id: `${input.module.id}-part-${acc.partSeq}`,
+    id: `${input.module.id}${nsPrefix}-part-${acc.partSeq}`,
     symbol: `${input.module.code}-${input.symbolSuffix}`,
     moduleId: input.module.id,
     moduleCode: input.module.code,
@@ -244,7 +280,7 @@ export function addPart(
     partName: input.partName,
     category: input.category,
     decorId: input.decorId,
-    materialName: decorSpec.name,
+    materialName: input.materialNameOverride ?? decorSpec.name,
     thicknessMm: input.thicknessMm,
     lengthFinishedMm: lengthFin,
     widthFinishedMm: widthFin,
@@ -261,7 +297,8 @@ export function addPart(
     bevel: input.bevel,
     hingeDrilling: input.hingeDrilling,
     groove: input.groove,
-    viyarArticleCode: decorSpec.viyarArticleCode,
+    countertopCutouts: input.countertopCutouts,
+    viyarArticleCode: input.viyarArticleCodeOverride ?? decorSpec.viyarArticleCode,
     viyarEdgeCode,
     frontMillingProfile,
     sheetSizeLabel,
@@ -279,9 +316,10 @@ export function addHardware(
 ): void {
   if (item.quantity <= 0) return;
   acc.hwSeq += 1;
+  const nsPrefix = acc.idNamespace ? `-${acc.idNamespace}` : '';
   acc.hardware.push({
     ...item,
-    id: `${module.id}-hw-${acc.hwSeq}`,
+    id: `${module.id}${nsPrefix}-hw-${acc.hwSeq}`,
     quantity: item.unit === 'mb' ? round2(item.quantity) : Math.ceil(item.quantity),
   });
 }
@@ -292,9 +330,10 @@ export function addWarning(
   warning: Omit<EngineeringWarning, 'id' | 'moduleId' | 'moduleCode'>
 ): void {
   acc.warnSeq += 1;
+  const nsPrefix = acc.idNamespace ? `-${acc.idNamespace}` : '';
   acc.warnings.push({
     ...warning,
-    id: `${module.id}-warn-${acc.warnSeq}`,
+    id: `${module.id}${nsPrefix}-warn-${acc.warnSeq}`,
     moduleId: module.id,
     moduleCode: module.code,
   });

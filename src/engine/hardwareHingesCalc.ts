@@ -1,6 +1,7 @@
 import {
   BevelCutSpec,
   CabinetModule,
+  CountertopMaterialId,
   CutlistPart,
   EngineeringWarning,
   HardwareItem,
@@ -9,6 +10,7 @@ import {
   MaterialGroupSummary,
   ProjectCalculationResult,
 } from '../types/domain';
+import { getCountertopMaterialSpec } from './countertopCatalog';
 import { getDecorSpec } from './decorCatalog';
 import {
   computePartEdgeMetersByThickness,
@@ -236,15 +238,31 @@ export function collectBoardSizeWarnings(
   let seq = 0;
 
   for (const part of parts) {
-    const decor = getDecorSpec(part.decorId, customDecors);
-    const sheetLengthMm = decor.sheetLengthMm ?? STANDARD_SHEET_LENGTH_MM;
-    const sheetWidthMm = decor.sheetWidthMm ?? STANDARD_SHEET_WIDTH_MM;
+    let sheetLengthMm: number;
+    let sheetWidthMm: number;
+    let isDirectionalGrain: boolean;
+    let materialLabel: string;
+
+    if (part.category === 'COUNTERTOP') {
+      const ctSpec = getCountertopMaterialSpec(
+        part.decorId as CountertopMaterialId
+      );
+      sheetLengthMm = ctSpec.slabLengthMm; // 4100 mm
+      sheetWidthMm = Math.max(ctSpec.slabDepthMm, 1200); // double-postforming island blanks up to 1200 mm
+      isDirectionalGrain = ctSpec.hasWoodGrain;
+      materialLabel = ctSpec.name;
+    } else {
+      const decor = getDecorSpec(part.decorId, customDecors);
+      sheetLengthMm = decor.sheetLengthMm ?? STANDARD_SHEET_LENGTH_MM;
+      sheetWidthMm = decor.sheetWidthMm ?? STANDARD_SHEET_WIDTH_MM;
+      isDirectionalGrain = decor.hasWoodGrain;
+      materialLabel = decor.name;
+    }
 
     const maxDim = Math.max(part.lengthCutMm, part.widthCutMm);
     const minDim = Math.min(part.lengthCutMm, part.widthCutMm);
 
     // Grain-locked orientation applies ONLY when the material actually has directional wood grain
-    const isDirectionalGrain = decor.hasWoodGrain;
     const exceedsGrainOriented =
       isDirectionalGrain &&
       part.grainMode === 'LENGTH' &&
@@ -266,7 +284,7 @@ export function collectBoardSizeWarnings(
         moduleCode: part.moduleCode,
         code: 'BOARD_SIZE_EXCEEDED',
         title: `Przekroczony format arkusza ${sheetLengthMm}×${sheetWidthMm} mm (${part.symbol})`,
-        message: `Formatka "${part.partName}" (${part.lengthCutMm}×${part.widthCutMm} mm, słój: ${part.grainMode}) przekracza wymiar handlowy płyty ${decor.name} (${sheetLengthMm}×${sheetWidthMm} mm).`,
+        message: `Formatka "${part.partName}" (${part.lengthCutMm}×${part.widthCutMm} mm, słój: ${part.grainMode}) przekracza wymiar handlowy płyty ${materialLabel} (${sheetLengthMm}×${sheetWidthMm} mm).`,
         recommendation:
           'Podziel element na dwie części (np. dodaj pawlacz górny, podziel cokół/blendę lub zmień kierunek usłojenia).',
       });
@@ -431,9 +449,24 @@ export function buildMaterialSummariesAndTotals(
       roundedEdges[thk] = round2(meters);
     }
 
-    const decor = getDecorSpec(summary.decorId, customDecors);
-    const sheetLengthMm = decor.sheetLengthMm ?? STANDARD_SHEET_LENGTH_MM;
-    const sheetWidthMm = decor.sheetWidthMm ?? STANDARD_SHEET_WIDTH_MM;
+    let sheetLengthMm: number;
+    let sheetWidthMm: number;
+    let viyarArticleCode: string | undefined;
+
+    if (summary.category === 'COUNTERTOP') {
+      const ctSpec = getCountertopMaterialSpec(
+        summary.decorId as CountertopMaterialId
+      );
+      sheetLengthMm = ctSpec.slabLengthMm;
+      sheetWidthMm = ctSpec.slabDepthMm;
+      viyarArticleCode = ctSpec.viyarArticleCode;
+    } else {
+      const decor = getDecorSpec(summary.decorId, customDecors);
+      sheetLengthMm = decor.sheetLengthMm ?? STANDARD_SHEET_LENGTH_MM;
+      sheetWidthMm = decor.sheetWidthMm ?? STANDARD_SHEET_WIDTH_MM;
+      viyarArticleCode = decor.viyarArticleCode;
+    }
+
     const sheetAreaM2 =
       (sheetLengthMm * sheetWidthMm) / 1_000_000 || STANDARD_SHEET_AREA_M2;
 
@@ -447,7 +480,7 @@ export function buildMaterialSummariesAndTotals(
       netAreaM2,
       estimatedSheets2800x2070,
       edgeMetersByThickness: roundedEdges,
-      viyarArticleCode: decor.viyarArticleCode,
+      viyarArticleCode,
       sheetLengthMm,
       sheetWidthMm,
     };

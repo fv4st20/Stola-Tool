@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import type { CabinetModule, StolarzProject } from '../../types/domain';
+import type {
+  CabinetModule,
+  CooktopKind,
+  KitchenCountertopConfig,
+  StolarzProject,
+} from '../../types/domain';
 import type { MaterialLibrary3D } from './MaterialLibrary3D';
 
 export interface ModuleWorldPlacement {
@@ -578,13 +583,123 @@ export function buildAtticSlopeRoom3D(
     roofVisualGroup.add(new THREE.LineSegments(rafterGeo, rafterMat));
   }
 
-  // 4. Kitchen Countertop across BASE_* units (with sink & induction cooktop details)
-  const ctThick = Math.max(12, project.kitchenCountertopThicknessMm || 38);
-  const frontOverhang = 32;
+  // 4. Kitchen Countertop across BASE_* units (HPL 38mm & Compact HPL 12mm, 4 cooktops, sinks, CNC joints)
+  const ctCfg = project.countertopConfig as
+    | (KitchenCountertopConfig & {
+        eurojointInsetMm?: number;
+        jointDirection?: 'MAIN_THROUGH' | 'SIDE_THROUGH';
+      })
+    | undefined;
+  const ctEnabled = ctCfg?.enabled !== false;
+  const ctSpec = materials.getCountertopSpec(ctCfg?.materialId);
+  const ctMat = ctCfg?.materialId
+    ? materials.getCountertopMaterial(ctCfg.materialId)
+    : materials.countertopMaterial;
+  const ctThick = ctCfg
+    ? ctSpec.thicknessMm
+    : Math.max(12, project.kitchenCountertopThicknessMm || 38);
+  const frontOverhang = Math.max(0, ctCfg?.frontOverhangMm ?? 32);
+  const islandRearOverhang = Math.max(0, ctCfg?.islandBarOverhangMm ?? 220);
+  const cornerJointMode = (ctCfg?.cornerJointMode ?? 'EUROJOINT_CNC') as
+    | 'EUROJOINT_CNC'
+    | 'MITER_45_CNC'
+    | 'STRAIGHT_PROFILE';
+  const eurojointInset = Math.max(5, ctCfg?.eurojointInsetMm ?? 10);
+  const jointDirection = ctCfg?.jointDirection ?? 'MAIN_THROUGH';
 
-  for (const mod of modules) {
-    if (mod.zone !== 'KITCHEN' || !mod.kind.startsWith('BASE_')) continue;
+  const cncSeamMat = new THREE.LineBasicMaterial({
+    color: ctSpec.hexColor.toLowerCase() < '#444444' ? 0xc8cfd8 : 0x161920,
+    transparent: true,
+    opacity: 0.92,
+  });
+  const cncAccentMat = new THREE.LineBasicMaterial({
+    color: 0xe59934,
+    transparent: true,
+    opacity: 0.85,
+  });
+  disposableMaterials.push(cncSeamMat, cncAccentMat);
 
+  /**
+   * Renders the 3D corner joint seam on an L-countertop junction:
+   *  - EUROJOINT_CNC: stepped J-pocket seam (+10mm zamek postformingu) honoring MAIN_THROUGH vs SIDE_THROUGH
+   *  - MITER_45_CNC: 45-degree diagonal miter seam from inner bullnose corner to outer wall corner
+   *  - STRAIGHT_PROFILE: raised 3D anodized aluminium T/L joining profile bar
+   */
+  const addCornerJointSeamVisual = (
+    holder: THREE.Object3D,
+    topY: number,
+    slabD: number,
+    returnOnRight: boolean,
+    wallX: number
+  ) => {
+    const dir = returnOnRight ? -1 : 1;
+    const innerX = wallX + dir * slabD;
+    const yTop = topY + ctThick + 1.0;
+    const visualStep = Math.max(16, eurojointInset * 2.0);
+
+    if (cornerJointMode === 'MITER_45_CNC') {
+      const pts = [
+        new THREE.Vector3(innerX, topY, slabD),
+        new THREE.Vector3(innerX, yTop, slabD),
+        new THREE.Vector3(wallX, yTop, 0),
+      ];
+      const g = new THREE.BufferGeometry().setFromPoints(pts);
+      disposableGeometries.push(g);
+      holder.add(new THREE.Line(g, cncAccentMat));
+      return;
+    }
+
+    if (cornerJointMode === 'STRAIGHT_PROFILE') {
+      if (jointDirection !== 'SIDE_THROUGH') {
+        const barLen = slabD;
+        const barGeo = new THREE.BoxGeometry(barLen, ctThick + 2.5, 7);
+        disposableGeometries.push(barGeo);
+        const barMesh = new THREE.Mesh(barGeo, materials.aluminiumMaterial);
+        barMesh.position.set(
+          (wallX + innerX) / 2,
+          topY + (ctThick + 2.5) / 2,
+          slabD
+        );
+        holder.add(barMesh);
+      } else {
+        const barGeo = new THREE.BoxGeometry(7, ctThick + 2.5, slabD);
+        disposableGeometries.push(barGeo);
+        const barMesh = new THREE.Mesh(barGeo, materials.aluminiumMaterial);
+        barMesh.position.set(innerX, topY + (ctThick + 2.5) / 2, slabD / 2);
+        holder.add(barMesh);
+      }
+      return;
+    }
+
+    // Default: EUROJOINT_CNC stepped J-seam
+    const pts: THREE.Vector3[] = [];
+    if (jointDirection !== 'SIDE_THROUGH') {
+      // MAIN_THROUGH: main slab runs to wallX; side return docks into main bullnose with J-step along -Z
+      pts.push(
+        new THREE.Vector3(innerX, topY, slabD),
+        new THREE.Vector3(innerX, yTop, slabD),
+        new THREE.Vector3(innerX, yTop, slabD - visualStep),
+        new THREE.Vector3(wallX, yTop, slabD - visualStep)
+      );
+    } else {
+      // SIDE_THROUGH: return slab runs back to Z=0; main slab docks into side bullnose with J-step toward wallX
+      pts.push(
+        new THREE.Vector3(innerX, topY, slabD),
+        new THREE.Vector3(innerX, yTop, slabD),
+        new THREE.Vector3(innerX - dir * visualStep, yTop, slabD),
+        new THREE.Vector3(innerX - dir * visualStep, yTop, 0)
+      );
+    }
+    const g = new THREE.BufferGeometry().setFromPoints(pts);
+    disposableGeometries.push(g);
+    holder.add(new THREE.Line(g, cncSeamMat));
+  };
+
+  const baseKitchenMods = ctEnabled
+    ? modules.filter((m) => m.zone === 'KITCHEN' && m.kind.startsWith('BASE_'))
+    : [];
+
+  for (const mod of baseKitchenMods) {
     const modCtHolder = new THREE.Group();
     const placement = getModuleWorldPlacement(mod);
     modCtHolder.position.set(placement.originX, placement.originY, placement.originZ);
@@ -593,12 +708,13 @@ export function buildAtticSlopeRoom3D(
     const topBaseY = getModuleTotalLocalHeightMm(mod);
     const leftExtra = mod.trims?.leftFillerWidthMm ?? 0;
     const rightExtra = mod.trims?.rightFillerWidthMm ?? 0;
-    const ctDepth = mod.depthMm + frontOverhang;
+    const isIsland = mod.kind === 'BASE_ISLAND';
+    const rearOverhang = isIsland ? islandRearOverhang : 0;
+    const ctDepth = mod.depthMm + frontOverhang + rearOverhang;
 
     if (mod.kind === 'BASE_CORNER_L') {
       const secW = Math.max(mod.depthMm + 120, mod.secondaryWidthMm ?? mod.widthMm);
       const returnOnRight = mod.xMm > 120;
-      // Build L-shaped countertop polygon in XZ extruded along Y
       const shape = new THREE.Shape();
       if (!returnOnRight) {
         shape.moveTo(-leftExtra, 0);
@@ -623,7 +739,7 @@ export function buildAtticSlopeRoom3D(
       });
       extGeo.rotateX(-Math.PI / 2);
       disposableGeometries.push(extGeo);
-      const ctMesh = new THREE.Mesh(extGeo, materials.countertopMaterial);
+      const ctMesh = new THREE.Mesh(extGeo, ctMat);
       ctMesh.position.set(0, topBaseY, 0);
       ctMesh.castShadow = true;
       ctMesh.receiveShadow = true;
@@ -634,15 +750,26 @@ export function buildAtticSlopeRoom3D(
       const edgeSeg = new THREE.LineSegments(ctEdges, materials.edgeLineDefault);
       edgeSeg.position.copy(ctMesh.position);
       modCtHolder.add(edgeSeg);
+
+      addCornerJointSeamVisual(
+        modCtHolder,
+        topBaseY,
+        ctDepth,
+        returnOnRight,
+        returnOnRight ? mod.widthMm + rightExtra : -leftExtra
+      );
     } else {
       const slabW = mod.widthMm + leftExtra + rightExtra;
       const slabGeo = new THREE.BoxGeometry(slabW, ctThick, ctDepth);
       disposableGeometries.push(slabGeo);
-      const slabMesh = new THREE.Mesh(slabGeo, materials.countertopMaterial);
+      const slabMesh = new THREE.Mesh(slabGeo, ctMat);
+      // Micro Y bias (+/-0.15 mm) avoids coplanar z-fighting where L-return countertop meets main overhang
+      const cornerOverlapBiasY =
+        mod.rotationDeg !== 0 ? (jointDirection === 'SIDE_THROUGH' ? 0.15 : -0.15) : 0;
       slabMesh.position.set(
         -leftExtra + slabW / 2,
-        topBaseY + ctThick / 2,
-        ctDepth / 2
+        topBaseY + ctThick / 2 + cornerOverlapBiasY,
+        -rearOverhang + ctDepth / 2
       );
       slabMesh.castShadow = true;
       slabMesh.receiveShadow = true;
@@ -654,17 +781,68 @@ export function buildAtticSlopeRoom3D(
       edgeSeg.position.copy(slabMesh.position);
       modCtHolder.add(edgeSeg);
 
-      // Sink detail on BASE_SINK
-      if (mod.kind === 'BASE_SINK' && mod.widthMm >= 400) {
-        const sinkW = Math.min(mod.widthMm - 100, 520);
-        const sinkD = Math.min(mod.depthMm - 130, 420);
-        const rimGeo = new THREE.BoxGeometry(sinkW, 4, sinkD);
+      // Render L-corner / open-plan peninsula CNC joint seam whenever a 0° base unit meets an adjacent 90° or -90° return unit
+      const leftTouchingReturn =
+        mod.rotationDeg === 0
+          ? baseKitchenMods.find(
+              (ret) =>
+                ret.rotationDeg === 90 &&
+                ret.xMm >= mod.xMm - 80 &&
+                ret.xMm <= mod.xMm + mod.widthMm + 80 &&
+                ret.zMm >= mod.zMm &&
+                ret.zMm <= mod.zMm + mod.depthMm + 160
+            )
+          : undefined;
+      const rightTouchingReturn =
+        mod.rotationDeg === 0
+          ? baseKitchenMods.find(
+              (ret) =>
+                ret.rotationDeg === -90 &&
+                ret.xMm >= mod.xMm &&
+                ret.xMm <= mod.xMm + mod.widthMm + 80 &&
+                ret.zMm >= mod.zMm &&
+                ret.zMm <= mod.zMm + mod.depthMm + 160
+            )
+          : undefined;
+
+      if (leftTouchingReturn) {
+        addCornerJointSeamVisual(
+          modCtHolder,
+          topBaseY,
+          mod.depthMm + frontOverhang,
+          false,
+          -leftExtra
+        );
+      } else if (rightTouchingReturn) {
+        addCornerJointSeamVisual(
+          modCtHolder,
+          topBaseY,
+          mod.depthMm + frontOverhang,
+          true,
+          mod.widthMm + rightExtra
+        );
+      }
+
+      // 4a. Sink Cutout & Mixer Tap (BASE_SINK or explicit sinkCutout)
+      if ((mod.kind === 'BASE_SINK' || mod.sinkCutout) && mod.widthMm >= 400) {
+        const sinkW = Math.min(mod.widthMm - 70, mod.sinkCutout?.widthMm ?? 540);
+        const sinkD = Math.min(mod.depthMm - 110, mod.sinkCutout?.depthMm ?? 420);
+        const isUndermount = mod.sinkCutout?.mountMode === 'UNDERMOUNT';
+        const rimH = isUndermount ? 1.5 : 4;
+        const rimGeo = new THREE.BoxGeometry(sinkW, rimH, sinkD);
         disposableGeometries.push(rimGeo);
-        const rimMesh = new THREE.Mesh(rimGeo, materials.darkSteelMaterial);
-        rimMesh.position.set(mod.widthMm / 2, topBaseY + ctThick + 2, mod.depthMm / 2 + 10);
+        const rimMesh = new THREE.Mesh(
+          rimGeo,
+          isUndermount ? materials.golaProfileMaterial : materials.darkSteelMaterial
+        );
+        rimMesh.position.set(
+          mod.widthMm / 2,
+          topBaseY + ctThick + rimH / 2,
+          mod.depthMm / 2 + 12
+        );
         modCtHolder.add(rimMesh);
 
-        // Minimalist L-faucet
+        // Minimalist L-spout faucet
         const spoutVGeo = new THREE.CylinderGeometry(9, 9, 210, 12);
         const spoutHGeo = new THREE.CylinderGeometry(8, 8, 150, 12);
         disposableGeometries.push(spoutVGeo, spoutHGeo);
@@ -677,38 +855,127 @@ export function buildAtticSlopeRoom3D(
         modCtHolder.add(spoutH);
       }
 
-      // Induction hob detail on BASE_OVEN
-      if (mod.kind === 'BASE_OVEN' && mod.widthMm >= 500) {
-        const hobW = Math.min(mod.widthMm - 40, 580);
-        const hobD = Math.min(mod.depthMm - 80, 510);
-        const hobGeo = new THREE.BoxGeometry(hobW, 5, hobD);
+      // 4b. Cooktop (INDUCTION_60, INDUCTION_80, INDUCTION_90_EXTRACTOR, GAS_60_GLASS)
+      const resolvedCooktopKind: CooktopKind =
+        mod.cooktop?.kind ??
+        (mod.kind === 'BASE_INDUCTION_DRAWERS'
+          ? mod.widthMm >= 880
+            ? 'INDUCTION_80'
+            : mod.widthMm >= 760
+              ? 'INDUCTION_80'
+              : 'INDUCTION_60'
+          : mod.kind === 'BASE_OVEN'
+            ? 'INDUCTION_60'
+            : 'NONE');
+
+      if (resolvedCooktopKind !== 'NONE' && mod.widthMm >= 480) {
+        const nominalW =
+          resolvedCooktopKind === 'INDUCTION_90_EXTRACTOR'
+            ? 880
+            : resolvedCooktopKind === 'INDUCTION_80'
+              ? 770
+              : 580;
+        const hobW = Math.min(mod.widthMm - 36, nominalW);
+        const hobD = Math.min(mod.depthMm - 70, 510);
+        const isFlush = mod.cooktop?.mountMode === 'FLUSH_RECESSED';
+        const plateH = isFlush ? 1.4 : 5.2;
+        const hobCenterZ = mod.depthMm / 2 + 12;
+
+        const hobGeo = new THREE.BoxGeometry(hobW, plateH, hobD);
         disposableGeometries.push(hobGeo);
         const hobMesh = new THREE.Mesh(hobGeo, materials.applianceGlassMaterial);
-        hobMesh.position.set(mod.widthMm / 2, topBaseY + ctThick + 2.5, mod.depthMm / 2 + 10);
+        hobMesh.position.set(mod.widthMm / 2, topBaseY + ctThick + plateH / 2, hobCenterZ);
         modCtHolder.add(hobMesh);
 
-        const ringGeo = new THREE.RingGeometry(58, 63, 24);
-        ringGeo.rotateX(-Math.PI / 2);
-        disposableGeometries.push(ringGeo);
-        const ringMat = new THREE.MeshBasicMaterial({
-          color: 0x6b7280,
-          side: THREE.DoubleSide,
-        });
-        disposableMaterials.push(ringMat);
-        const offsets = [
-          [-hobW * 0.23, -hobD * 0.2],
-          [hobW * 0.23, -hobD * 0.2],
-          [-hobW * 0.23, hobD * 0.2],
-          [hobW * 0.23, hobD * 0.2],
-        ];
-        for (const [ox, oz] of offsets) {
-          const rMesh = new THREE.Mesh(ringGeo, ringMat);
-          rMesh.position.set(
-            mod.widthMm / 2 + ox,
-            topBaseY + ctThick + 5.5,
-            mod.depthMm / 2 + 10 + oz
-          );
-          modCtHolder.add(rMesh);
+        if (isFlush) {
+          // Crisp micro-chamfer CNC flush border ring
+          const flushPts = [
+            new THREE.Vector3(mod.widthMm / 2 - hobW / 2 - 2, topBaseY + ctThick + 0.8, hobCenterZ - hobD / 2 - 2),
+            new THREE.Vector3(mod.widthMm / 2 + hobW / 2 + 2, topBaseY + ctThick + 0.8, hobCenterZ - hobD / 2 - 2),
+            new THREE.Vector3(mod.widthMm / 2 + hobW / 2 + 2, topBaseY + ctThick + 0.8, hobCenterZ + hobD / 2 + 2),
+            new THREE.Vector3(mod.widthMm / 2 - hobW / 2 - 2, topBaseY + ctThick + 0.8, hobCenterZ + hobD / 2 + 2),
+            new THREE.Vector3(mod.widthMm / 2 - hobW / 2 - 2, topBaseY + ctThick + 0.8, hobCenterZ - hobD / 2 - 2),
+          ];
+          const fGeo = new THREE.BufferGeometry().setFromPoints(flushPts);
+          disposableGeometries.push(fGeo);
+          modCtHolder.add(new THREE.Line(fGeo, cncAccentMat));
+        }
+
+        const ringY = topBaseY + ctThick + plateH + 0.5;
+
+        if (resolvedCooktopKind === 'GAS_60_GLASS') {
+          // 4 Cast-iron cross burner grates + burner caps + 4 front knobs
+          const burnCapGeo = new THREE.CylinderGeometry(32, 36, 12, 18);
+          const grateBarA = new THREE.BoxGeometry(156, 14, 10);
+          const grateBarB = new THREE.BoxGeometry(10, 14, 156);
+          const knobGeo = new THREE.CylinderGeometry(11, 11, 12, 14);
+          disposableGeometries.push(burnCapGeo, grateBarA, grateBarB, knobGeo);
+
+          const gasOffsets = [
+            [-hobW * 0.24, -hobD * 0.22],
+            [hobW * 0.24, -hobD * 0.22],
+            [-hobW * 0.24, hobD * 0.16],
+            [hobW * 0.24, hobD * 0.16],
+          ];
+          for (const [ox, oz] of gasOffsets) {
+            const cap = new THREE.Mesh(burnCapGeo, materials.darkSteelMaterial);
+            cap.position.set(mod.widthMm / 2 + ox, ringY + 6, hobCenterZ + oz);
+            modCtHolder.add(cap);
+            const gA = new THREE.Mesh(grateBarA, materials.blackAnodizedMaterial);
+            gA.position.set(mod.widthMm / 2 + ox, ringY + 11, hobCenterZ + oz);
+            modCtHolder.add(gA);
+            const gB = new THREE.Mesh(grateBarB, materials.blackAnodizedMaterial);
+            gB.position.set(mod.widthMm / 2 + ox, ringY + 11, hobCenterZ + oz);
+            modCtHolder.add(gB);
+          }
+          for (let k = 0; k < 4; k++) {
+            const knob = new THREE.Mesh(knobGeo, materials.chromeRodMaterial);
+            knob.position.set(
+              mod.widthMm / 2 - 75 + k * 50,
+              ringY + 6,
+              hobCenterZ + hobD * 0.41
+            );
+            modCtHolder.add(knob);
+          }
+        } else {
+          // Induction zones (+ central downdraft extractor grille for INDUCTION_90_EXTRACTOR)
+          const ringGeo = new THREE.RingGeometry(56, 61, 24);
+          ringGeo.rotateX(-Math.PI / 2);
+          disposableGeometries.push(ringGeo);
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: 0x7c8594,
+            side: THREE.DoubleSide,
+          });
+          disposableMaterials.push(ringMat);
+
+          const xSpan = resolvedCooktopKind === 'INDUCTION_90_EXTRACTOR' ? 0.31 : 0.25;
+          const offsets = [
+            [-hobW * xSpan, -hobD * 0.2],
+            [hobW * xSpan, -hobD * 0.2],
+            [-hobW * xSpan, hobD * 0.18],
+            [hobW * xSpan, hobD * 0.18],
+          ];
+          for (const [ox, oz] of offsets) {
+            const rMesh = new THREE.Mesh(ringGeo, ringMat);
+            rMesh.position.set(mod.widthMm / 2 + ox, ringY, hobCenterZ + oz);
+            modCtHolder.add(rMesh);
+          }
+
+          if (resolvedCooktopKind === 'INDUCTION_90_EXTRACTOR') {
+            // Central downdraft extractor slot grille (Bora / NikolaTesla)
+            const extGeo = new THREE.BoxGeometry(132, 3, hobD * 0.56);
+            disposableGeometries.push(extGeo);
+            const extMesh = new THREE.Mesh(extGeo, materials.blackAnodizedMaterial);
+            extMesh.position.set(mod.widthMm / 2, ringY + 1, hobCenterZ - 8);
+            modCtHolder.add(extMesh);
+            const louverGeo = new THREE.BoxGeometry(116, 4, 6);
+            disposableGeometries.push(louverGeo);
+            for (let li = -3; li <= 3; li++) {
+              const lv = new THREE.Mesh(louverGeo, materials.darkSteelMaterial);
+              lv.position.set(mod.widthMm / 2, ringY + 2, hobCenterZ - 8 + li * 32);
+              modCtHolder.add(lv);
+            }
+          }
         }
       }
     }

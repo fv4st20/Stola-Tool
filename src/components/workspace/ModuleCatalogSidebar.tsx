@@ -58,7 +58,12 @@ export const ModuleCatalogSidebar: React.FC<ModuleCatalogSidebarProps> = ({
 }) => {
   const [zoneTab, setZoneTab] = useState<CatalogZoneTab>(project.activeZoneFilter ?? 'ALL');
   const [catalogExpanded, setCatalogExpanded] = useState<boolean>(true);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [deletedItemLabel, setDeletedItemLabel] = useState<string | null>(null);
+
+  const toggleGroupCollapsed = (groupName: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [groupName]: !prev[groupName] }));
+  };
 
   useEffect(() => {
     if (project.activeZoneFilter) {
@@ -193,38 +198,61 @@ export const ModuleCatalogSidebar: React.FC<ModuleCatalogSidebarProps> = ({
         </button>
 
         <div className={catalogExpanded ? 'ws-catalog-scroll' : 'ws-catalog-scroll-collapsed'}>
-          {groupedModules.map(([groupName, items]) => (
-            <div key={groupName} className="ws-catalog-group">
-              <div className="ws-catalog-group-header">
-                <span>{groupName}</span>
-                <span className="tabular-nums">{items.length}</span>
+          {groupedModules.map(([groupName, items]) => {
+            const isGroupCollapsed = Boolean(collapsedGroups[groupName]);
+            return (
+              <div key={groupName} className="ws-catalog-group">
+                <button
+                  type="button"
+                  className="ws-catalog-group-header"
+                  style={{
+                    width: '100%',
+                    background: 'transparent',
+                    border: 'none',
+                    cursor: 'pointer',
+                  }}
+                  aria-expanded={!isGroupCollapsed}
+                  onClick={() => toggleGroupCollapsed(groupName)}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    {isGroupCollapsed ? (
+                      <ChevronRightIcon size={11} />
+                    ) : (
+                      <ChevronDownIcon size={11} />
+                    )}
+                    <span>{groupName}</span>
+                  </span>
+                  <span className="tabular-nums">{items.length}</span>
+                </button>
+                {!isGroupCollapsed && (
+                  <div className="ws-catalog-grid">
+                    {items.map((entry) => (
+                      <button
+                        key={entry.kind}
+                        type="button"
+                        className="ws-catalog-card"
+                        onClick={() => onAddModule(entry.kind)}
+                        title={`${entry.shortLabel}: ${entry.description} (domyślnie ${entry.dimsHint} mm)`}
+                      >
+                        <span className="ws-catalog-thumb">
+                          <ModuleSchematicThumb kind={entry.kind} size={21} />
+                        </span>
+                        <span className="ws-catalog-info">
+                          <span className="ws-catalog-name">
+                            <span>{entry.shortLabel}</span>
+                          </span>
+                          <span className="ws-catalog-dims">{entry.dimsHint} mm</span>
+                        </span>
+                        <span className="ws-catalog-add-pill" aria-hidden="true">
+                          <PlusIcon size={12} />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="ws-catalog-grid">
-                {items.map((entry) => (
-                  <button
-                    key={entry.kind}
-                    type="button"
-                    className="ws-catalog-card"
-                    onClick={() => onAddModule(entry.kind)}
-                    title={`${entry.shortLabel}: ${entry.description} (domyślnie ${entry.dimsHint} mm)`}
-                  >
-                    <span className="ws-catalog-thumb">
-                      <ModuleSchematicThumb kind={entry.kind} size={21} />
-                    </span>
-                    <span className="ws-catalog-info">
-                      <span className="ws-catalog-name">
-                        <span>{entry.shortLabel}</span>
-                      </span>
-                      <span className="ws-catalog-dims">{entry.dimsHint} mm</span>
-                    </span>
-                    <span className="ws-catalog-add-pill" aria-hidden="true">
-                      <PlusIcon size={12} />
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           {onAddFixture &&
             groupedFixtures.map(([groupName, items]) => (

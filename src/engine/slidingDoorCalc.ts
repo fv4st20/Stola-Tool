@@ -2,6 +2,7 @@ import {
   CabinetModule,
   SlidingDoorFieldSpec,
   SlidingSystemSpec,
+  SlidingTrackBrand,
 } from '../types/domain';
 import {
   addHardware,
@@ -10,7 +11,105 @@ import {
   round1,
 } from './partBuilder';
 
-export const SLIDING_TRACK_DEPTH_RESERVE_MM = 100;
+export const SLIDING_TRACK_DEPTH_RESERVE_MM = 95;
+export const MIN_SLIDING_WARDROBE_DEPTH_MM = 450;
+
+export interface SlidingTrackPreset {
+  brand: SlidingTrackBrand;
+  name: string;
+  defaultTrackZoneDepthMm: number;
+  defaultHandleOverlapMm: number;
+  defaultTrackHeightDeductionMm: number;
+  defaultStileWidthDeductionMm: number;
+  upperRailSku: string;
+  lowerRailSku: string;
+  carriageKitSku: string;
+  damperSku: string;
+  handleProfileLabel: string;
+}
+
+export const SLIDING_TRACK_CATALOG: Record<
+  SlidingTrackBrand,
+  SlidingTrackPreset
+> = {
+  STARKE_SLIM: {
+    brand: 'STARKE_SLIM',
+    name: 'Starke Slim (Viyar.pl — profil aluminiowy A-Slim)',
+    defaultTrackZoneDepthMm: 95,
+    defaultHandleOverlapMm: 26,
+    defaultTrackHeightDeductionMm: 40,
+    defaultStileWidthDeductionMm: 34,
+    upperRailSku: 'ST-SLIM-TG2',
+    lowerRailSku: 'ST-SLIM-TD2',
+    carriageKitSku: 'ST-SLIM-WOZ',
+    damperSku: 'ST-SLIM-DOM',
+    handleProfileLabel: 'Profil rączki pionowej Starke Slim aluminiowy',
+  },
+  STARKE_CLASSIC: {
+    brand: 'STARKE_CLASSIC',
+    name: 'Starke Classic (Viyar.pl — profil aluminiowy C / Quadro)',
+    defaultTrackZoneDepthMm: 95,
+    defaultHandleOverlapMm: 28,
+    defaultTrackHeightDeductionMm: 42,
+    defaultStileWidthDeductionMm: 36,
+    upperRailSku: 'ST-CLS-TG2',
+    lowerRailSku: 'ST-CLS-TD2',
+    carriageKitSku: 'ST-CLS-WOZ',
+    damperSku: 'ST-CLS-DOM',
+    handleProfileLabel: 'Profil rączki pionowej Starke Classic aluminiowy',
+  },
+  SEVROLL_CONCORDIA: {
+    brand: 'SEVROLL_CONCORDIA',
+    name: 'Sevroll Concordia / Gemini (dwutorowy system aluminiowy)',
+    defaultTrackZoneDepthMm: 95,
+    defaultHandleOverlapMm: 28,
+    defaultTrackHeightDeductionMm: 40,
+    defaultStileWidthDeductionMm: 36,
+    upperRailSku: 'SV-CON-TG2',
+    lowerRailSku: 'SV-CON-TD2',
+    carriageKitSku: 'SV-CON-WOZ',
+    damperSku: 'SV-CON-DOM',
+    handleProfileLabel: 'Profil rączki pionowej Sevroll Concordia aluminiowy',
+  },
+  HETTICH_TOPLINE_L: {
+    brand: 'HETTICH_TOPLINE_L',
+    name: 'Hettich TopLine L (system górnojezdny nakładany przed korpusem)',
+    defaultTrackZoneDepthMm: 18,
+    defaultHandleOverlapMm: 32,
+    defaultTrackHeightDeductionMm: 15,
+    defaultStileWidthDeductionMm: 0,
+    upperRailSku: 'HT-TPL-TG',
+    lowerRailSku: 'HT-TPL-TD',
+    carriageKitSku: 'HT-TPL-WOZ',
+    damperSku: 'HT-TPL-SIL',
+    handleProfileLabel: 'Profil nakładany / uchwyt krawędziowy Hettich TopLine L',
+  },
+};
+
+export function getSlidingTrackPreset(
+  brand: SlidingTrackBrand = 'STARKE_SLIM'
+): SlidingTrackPreset {
+  return SLIDING_TRACK_CATALOG[brand] ?? SLIDING_TRACK_CATALOG.STARKE_SLIM;
+}
+
+/**
+ * Returns required internal front depth recess (`mm`) for sliding door tracks:
+ * - 95 mm for dual-track inset systems (Starke Slim/Classic, Sevroll Concordia)
+ * - 18 mm for front-hung Hettich TopLine L
+ */
+export function computeSlidingTrackZoneDepthMm(
+  slidingSystem?: SlidingSystemSpec
+): number {
+  if (
+    typeof slidingSystem?.trackZoneDepthMm === 'number' &&
+    Number.isFinite(slidingSystem.trackZoneDepthMm) &&
+    slidingSystem.trackZoneDepthMm >= 0
+  ) {
+    return slidingSystem.trackZoneDepthMm;
+  }
+  return getSlidingTrackPreset(slidingSystem?.systemBrand ?? 'STARKE_SLIM')
+    .defaultTrackZoneDepthMm;
+}
 
 export interface ComputedSlidingField {
   fieldSpec: SlidingDoorFieldSpec;
@@ -20,6 +119,8 @@ export interface ComputedSlidingField {
 
 export interface ComputedSlidingGeometry {
   doorCount: number;
+  systemBrand: SlidingTrackBrand;
+  trackZoneDepthMm: number;
   openingWidthMm: number;
   openingHeightMm: number;
   leafOuterWidthMm: number;
@@ -31,10 +132,13 @@ export interface ComputedSlidingGeometry {
 
 export const DEFAULT_SLIDING_SYSTEM: SlidingSystemSpec = {
   doorCount: 2,
-  handleOverlapWidthMm: 28,
+  handleOverlapWidthMm: 26,
   trackHeightDeductionMm: 40,
-  stileWidthDeductionMm: 36,
+  stileWidthDeductionMm: 34,
   muntinGapMm: 8,
+  systemBrand: 'STARKE_SLIM',
+  trackZoneDepthMm: 95,
+  softCloseDampers: true,
   fields: [
     {
       id: 'field-1',
@@ -69,6 +173,8 @@ export function calculateSlidingSystemGeometry(
   spec: SlidingSystemSpec,
   fallbackDecorId: CabinetModule['frontDecorId'] = 'WHITE_ALPINE'
 ): ComputedSlidingGeometry {
+  const brand = spec.systemBrand ?? 'STARKE_SLIM';
+  const trackZoneDepthMm = computeSlidingTrackZoneDepthMm(spec);
   const doorCount = Math.max(2, Math.min(5, Math.round(spec.doorCount || 2)));
   const safeOpenW = Math.max(400, openingWidthMm);
   const safeOpenH = Math.max(300, openingHeightMm);
@@ -131,6 +237,8 @@ export function calculateSlidingSystemGeometry(
 
   return {
     doorCount,
+    systemBrand: brand,
+    trackZoneDepthMm,
     openingWidthMm: round1(safeOpenW),
     openingHeightMm: round1(safeOpenH),
     leafOuterWidthMm,
@@ -141,8 +249,110 @@ export function calculateSlidingSystemGeometry(
   };
 }
 
+export interface SlidingDeadZoneCheckResult {
+  isBlocked: boolean;
+  drawerSpanStartMm: number;
+  drawerSpanEndMm: number;
+  maxClearWindowWidthMm: number;
+  requiredClearanceDeltaMm: number;
+}
+
 /**
- * Generates fill panels (`SLIDING_FILL` & `GLASS_MIRROR`) and aluminium sliding hardware.
+ * Exact 2-track kinematic dead-zone solver for internal drawers inside `WARDROBE_SLIDING`:
+ * On a 2-track rail with `N` leaves of width `L = leafOuterWidthMm`, Track A holds `ceil(N/2)` leaves
+ * and Track B holds `floor(N/2)` leaves.
+ * A pull-out drawer interval `[a, b]` inside `[0, W_open]` can open 100% unobstructed IF AND ONLY IF
+ * BOTH Track A and Track B admit an integer split `j` leaves left of `a` and `k - j` leaves right of `b`:
+ *   `j * L <= a + tol` AND `(k - j) * L <= (W_open - b) + tol`.
+ */
+export function checkSlidingDrawerDeadZone(params: {
+  openingWidthMm: number;
+  doorCount: number;
+  leafOuterWidthMm: number;
+  sectionStartMm: number;
+  sectionEndMm: number;
+  spacerWidthMm: number;
+  sectionIndex: number;
+  totalSections: number;
+}): SlidingDeadZoneCheckResult {
+  const {
+    openingWidthMm,
+    doorCount,
+    leafOuterWidthMm,
+    sectionStartMm,
+    sectionEndMm,
+    spacerWidthMm,
+    sectionIndex,
+    totalSections,
+  } = params;
+
+  const secWidth = Math.max(80, sectionEndMm - sectionStartMm);
+  const netPulloutWidth = Math.max(
+    80,
+    secWidth - Math.max(0, spacerWidthMm) - 8
+  );
+
+  // Align drawer pull-out towards outer wall when in outermost bay so spacer shields the inner track overlap
+  let a: number;
+  let b: number;
+  if (totalSections > 1 && sectionIndex === 0) {
+    a = sectionStartMm + 4;
+    b = a + netPulloutWidth;
+  } else if (totalSections > 1 && sectionIndex === totalSections - 1) {
+    b = sectionEndMm - 4;
+    a = b - netPulloutWidth;
+  } else {
+    const center = (sectionStartMm + sectionEndMm) / 2;
+    a = center - netPulloutWidth / 2;
+    b = center + netPulloutWidth / 2;
+  }
+
+  const tol = 2; // 2 mm assembly clearance tolerance
+  const trackACount = Math.ceil(doorCount / 2);
+  const trackBCount = Math.floor(doorCount / 2);
+
+  const trackCanUncover = (k: number): boolean => {
+    for (let j = 0; j <= k; j += 1) {
+      const leftNeeded = j * leafOuterWidthMm;
+      const rightNeeded = (k - j) * leafOuterWidthMm;
+      if (leftNeeded <= a + tol && rightNeeded <= openingWidthMm - b + tol) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const trackAOks = trackCanUncover(trackACount);
+  const trackBOks = trackCanUncover(trackBCount);
+  const isBlocked = !(trackAOks && trackBOks);
+
+  const maxClearWindowWidthMm = round1(
+    Math.max(0, openingWidthMm - trackACount * leafOuterWidthMm)
+  );
+
+  // Compute smallest overlap deficit across all splits on Track A for helpful user diagnostics
+  let minDeficit = Infinity;
+  for (let j = 0; j <= trackACount; j += 1) {
+    const leftDeficit = Math.max(0, j * leafOuterWidthMm - a);
+    const rightDeficit = Math.max(
+      0,
+      (trackACount - j) * leafOuterWidthMm - (openingWidthMm - b)
+    );
+    minDeficit = Math.min(minDeficit, Math.max(leftDeficit, rightDeficit));
+  }
+
+  return {
+    isBlocked,
+    drawerSpanStartMm: round1(a),
+    drawerSpanEndMm: round1(b),
+    maxClearWindowWidthMm,
+    requiredClearanceDeltaMm: round1(Number.isFinite(minDeficit) ? minDeficit : 0),
+  };
+}
+
+/**
+ * Generates fill panels (`SLIDING_FILL` & `GLASS_MIRROR`) and complete brand-named Viyar.pl
+ * sliding door mechanism hardware (rails, carriages, soft-close dampers, handles, muntins, brushes, gaskets).
  */
 export function generateSlidingDoorsPartsAndHardware(params: {
   acc: ModuleCalcAccumulator;
@@ -159,6 +369,8 @@ export function generateSlidingDoorsPartsAndHardware(params: {
     spec,
     module.frontDecorId
   );
+  const preset = getSlidingTrackPreset(geom.systemBrand);
+  const hasSoftClose = spec.softCloseDampers !== false;
 
   geom.fields.forEach((cf, idx) => {
     const { fieldSpec, fillHeightMm, fillWidthMm } = cf;
@@ -195,12 +407,12 @@ export function generateSlidingDoorsPartsAndHardware(params: {
       edgeD2Mm: 0,
       edgeS1Mm: 0,
       edgeS2Mm: 0,
-      notes: `Skrzydło zewn. ${geom.leafOuterHeightMm}×${geom.leafOuterWidthMm} mm (zakładka ${spec.handleOverlapWidthMm} mm, odjęcie torów -${spec.trackHeightDeductionMm} mm, rączek -${spec.stileWidthDeductionMm} mm)`,
+      notes: `System ${preset.name}; skrzydło zewn. ${geom.leafOuterHeightMm}×${geom.leafOuterWidthMm} mm (zakładka ${spec.handleOverlapWidthMm} mm, odjęcie torów -${spec.trackHeightDeductionMm} mm, rączek -${spec.stileWidthDeductionMm} mm)`,
     });
 
     if (isGlassOrMirror) {
       addHardware(acc, module, {
-        name: 'Uszczelka gumowa pod szkło / lustro 4 mm do profilu aluminiowego',
+        name: 'Uszczelka silikonowa pod szkło / lustro 4 mm do profilu aluminiowego',
         category: 'SLIDING_TRACK',
         unit: 'mb',
         quantity:
@@ -210,9 +422,17 @@ export function generateSlidingDoorsPartsAndHardware(params: {
     }
   });
 
-  // Aluminium tracks, vertical stiles, rollers, muntins, dust brushes
+  // Complete brand-named Viyar.pl sliding mechanism hardware
   addHardware(acc, module, {
-    name: 'Tor aluminiowy górny + dolny dwutorowy do drzwi przesuwnych',
+    name: `Szyna górna dwutorowa ${preset.name} [${preset.upperRailSku}]`,
+    category: 'SLIDING_TRACK',
+    unit: 'mb',
+    quantity: geom.openingWidthMm / 1000,
+    notes: `${module.code} (światło otworu ${geom.openingWidthMm} mm, strefa toru ${geom.trackZoneDepthMm} mm)`,
+  });
+
+  addHardware(acc, module, {
+    name: `Szyna dolna dwutorowa ${preset.name} [${preset.lowerRailSku}]`,
     category: 'SLIDING_TRACK',
     unit: 'mb',
     quantity: geom.openingWidthMm / 1000,
@@ -220,7 +440,25 @@ export function generateSlidingDoorsPartsAndHardware(params: {
   });
 
   addHardware(acc, module, {
-    name: `Rączka pionowa aluminiowa drzwi przesuwnych H=${Math.ceil(geom.leafOuterHeightMm)} mm`,
+    name: `Komplet wózków jezdnych łożyskowanych i prowadników górnych ${preset.name} [${preset.carriageKitSku}]`,
+    category: 'SLIDING_TRACK',
+    unit: 'kpl.',
+    quantity: geom.doorCount,
+    notes: module.code,
+  });
+
+  if (hasSoftClose) {
+    addHardware(acc, module, {
+      name: `Amortyzator cichego domyku drzwi przesuwnych ${preset.name} [${preset.damperSku}]`,
+      category: 'SLIDING_TRACK',
+      unit: 'kpl.',
+      quantity: geom.doorCount,
+      notes: module.code,
+    });
+  }
+
+  addHardware(acc, module, {
+    name: `${preset.handleProfileLabel} H=${Math.ceil(geom.leafOuterHeightMm)} mm`,
     category: 'SLIDING_TRACK',
     unit: 'szt.',
     quantity: geom.doorCount * 2,
@@ -228,7 +466,7 @@ export function generateSlidingDoorsPartsAndHardware(params: {
   });
 
   addHardware(acc, module, {
-    name: 'Zestaw wózków dolnych łożyskowanych i prowadników górnych z dociągiem',
+    name: `Listwy poziome ramy (górna + dolna) ${preset.name} L=${Math.ceil(geom.fillWidthMm)} mm`,
     category: 'SLIDING_TRACK',
     unit: 'kpl.',
     quantity: geom.doorCount,
@@ -237,7 +475,7 @@ export function generateSlidingDoorsPartsAndHardware(params: {
 
   if (geom.muntinCountPerLeaf > 0) {
     addHardware(acc, module, {
-      name: 'Szpros poziomy aluminiowy łączący pola drzwi przesuwnych',
+      name: `Szpros poziomy aluminiowy łączący wypełnienia ${preset.name}`,
       category: 'SLIDING_TRACK',
       unit: 'szt.',
       quantity: geom.doorCount * geom.muntinCountPerLeaf,
@@ -246,7 +484,7 @@ export function generateSlidingDoorsPartsAndHardware(params: {
   }
 
   addHardware(acc, module, {
-    name: 'Szczotka odbojowa i przeciwkurzowa wsuwana',
+    name: 'Szczotka odbojowa i przeciwkurzowa wsuwana do rączek',
     category: 'ACCESSORY',
     unit: 'mb',
     quantity: (geom.doorCount * 2 * geom.leafOuterHeightMm) / 1000,

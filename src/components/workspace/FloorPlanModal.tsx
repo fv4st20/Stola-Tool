@@ -43,9 +43,10 @@ const DEFAULT_ATTIC_LINES: AtticBlueprintLines = {
   enabled: false,
   slopeSide: 'BOTH',
   line1HeightMm: 1400,
-  line1DistanceFromWallMm: 350,
+  line1DistanceFromWallMm: 400,
   line2HeightMm: 2200,
-  line2DistanceFromWallMm: 1150,
+  line2DistanceFromWallMm: 1200,
+  kneeWallOverrideMm: 1000,
 };
 
 export const FloorPlanModal: React.FC<FloorPlanModalProps> = ({
@@ -798,6 +799,77 @@ export const FloorPlanModal: React.FC<FloorPlanModalProps> = ({
                             {s.label}
                           </button>
                         ))}
+                      </div>
+                    </div>
+
+                    <div className="ws-field">
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          marginBottom: 3,
+                        }}
+                      >
+                        <label className="field-label" style={{ margin: 0 }}>
+                          Ścianka kolankowa na poddaszu (domyślnie 100 cm)
+                        </label>
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${
+                              atticLines.kneeWallOverrideMm === 1000
+                                ? 'btn-amber-outline'
+                                : 'btn-ghost'
+                            }`}
+                            style={{ height: 19, padding: '0 5px', fontSize: '10px' }}
+                            onClick={() =>
+                              setAtticLines((prev) => ({
+                                ...prev,
+                                line1DistanceFromWallMm: 400,
+                                line2DistanceFromWallMm: 1200,
+                                kneeWallOverrideMm: 1000,
+                              }))
+                            }
+                          >
+                            100 cm (1000 mm)
+                          </button>
+                          {atticLines.kneeWallOverrideMm !== undefined && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              style={{ height: 19, padding: '0 5px', fontSize: '10px' }}
+                              onClick={() =>
+                                setAtticLines((prev) => ({
+                                  ...prev,
+                                  kneeWallOverrideMm: undefined,
+                                }))
+                              }
+                            >
+                              Auto z linii
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="ws-input-unit-wrap">
+                        <input
+                          type="number"
+                          min={200}
+                          max={2200}
+                          step={10}
+                          placeholder={String(solvedSlope.kneeWallHeightMm)}
+                          className="input input-num"
+                          value={atticLines.kneeWallOverrideMm ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            setAtticLines((prev) => ({
+                              ...prev,
+                              kneeWallOverrideMm:
+                                raw !== '' ? clampNum(Number(raw), 200, 2200) : undefined,
+                            }));
+                          }}
+                        />
+                        <span className="ws-input-unit">mm</span>
                       </div>
                     </div>
 

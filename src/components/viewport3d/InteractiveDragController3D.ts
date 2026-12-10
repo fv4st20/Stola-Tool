@@ -33,7 +33,12 @@ export function getModuleWorldFootprintSpan(mod: CabinetModule): {
   leftFiller: number;
   rightFiller: number;
 } {
-  if (mod.kind === 'BASE_CORNER_L' && mod.rotationDeg === 0) {
+  if (
+    (mod.kind === 'BASE_CORNER_L' ||
+      mod.kind === 'WALL_CORNER_L' ||
+      mod.kind === 'WALL_CORNER_DIAG45') &&
+    mod.rotationDeg === 0
+  ) {
     return {
       spanX: mod.widthMm,
       spanZ: Math.max(mod.depthMm, mod.secondaryWidthMm ?? mod.widthMm),

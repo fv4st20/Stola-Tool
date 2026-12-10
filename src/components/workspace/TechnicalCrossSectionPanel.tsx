@@ -8,9 +8,12 @@ import type {
 } from '../../types/domain';
 import {
   clampNum,
+  DEFAULT_COUNTERTOP_UI_CONFIG,
+  DRAWER_RUNNER_BRAND_META,
   formatDeg,
   formatMm,
   FRONT_MILLING_LABELS,
+  getWorkspaceCountertops,
   getWorkspaceDecors,
   GRAIN_MODE_LABELS,
   resolveDecorUi,
@@ -52,9 +55,13 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
   }, [project.modules, selectedModuleId]);
 
   const moduleParts: CutlistPart[] = useMemo(() => {
+    const countertops = calculation.parts.filter((p) => p.category === 'COUNTERTOP');
     if (!activeModule) return calculation.parts;
-    const list = calculation.parts.filter((p) => p.moduleId === activeModule.id);
-    return list.length > 0 ? list : calculation.parts;
+    const modList = calculation.parts.filter(
+      (p) => p.moduleId === activeModule.id && p.category !== 'COUNTERTOP'
+    );
+    const combined = [...modList, ...countertops];
+    return combined.length > 0 ? combined : calculation.parts;
   }, [activeModule, calculation.parts]);
 
   const [selectedPartId, setSelectedPartId] = useState<string | null>(initialPartId ?? null);
@@ -67,16 +74,18 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
 
   const activePart: CutlistPart | null = useMemo(() => {
     if (selectedPartId) {
-      const foundInMod = moduleParts.find((p) => p.id === selectedPartId);
-      if (foundInMod) return foundInMod;
+      const foundDirect = calculation.parts.find((p) => p.id === selectedPartId);
+      if (foundDirect && (foundDirect.category === 'COUNTERTOP' || foundDirect.moduleId === activeModule?.id)) {
+        return foundDirect;
+      }
     }
-    // Prefer a front or beveled part first for richest CNC view
+    // Prefer a front, countertop, or beveled part first for richest CNC view
     return (
       moduleParts.find((p) => p.category === 'FRONT' || Boolean(p.bevel)) ??
       moduleParts[0] ??
       null
     );
-  }, [moduleParts, selectedPartId]);
+  }, [moduleParts, selectedPartId, calculation.parts, activeModule?.id]);
 
   const allDecors = useMemo(
     () => getWorkspaceDecors(project.customDecors),
@@ -113,10 +122,28 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
     activeModule.zone === 'KITCHEN' &&
     activeModule.yMm === 0 &&
     !activeModule.kind.startsWith('TALL_');
+  const ctCfg = {
+    ...DEFAULT_COUNTERTOP_UI_CONFIG,
+    ...(project.countertopConfig ?? {}),
+  };
+  const ctSpec =
+    getWorkspaceCountertops().find((c) => c.id === ctCfg.materialId) ??
+    getWorkspaceCountertops()[0];
+  const effectiveCtThickness = ctCfg.enabled
+    ? ctSpec?.thicknessMm ?? project.kitchenCountertopThicknessMm
+    : project.kitchenCountertopThicknessMm;
+  const effectiveCtOverhang = ctCfg.enabled ? ctCfg.frontOverhangMm : 20;
+  const isSlidingWardrobe = activeModule.kind === 'WARDROBE_SLIDING';
+  const slidingTrackZoneMm = isSlidingWardrobe
+    ? activeModule.slidingSystem?.trackZoneDepthMm ?? 95
+    : 0;
+  const hasCooktop = Boolean(
+    activeModule.cooktop && activeModule.cooktop.kind !== 'NONE'
+  );
   const useStretchers = isBaseUnit && joinery.baseTopMode === 'STRETCHERS_100MM';
   const plinthH = activeModule.yMm === 0 ? activeModule.trims.plinthHeightMm : 0;
   const totalSideH = activeModule.heightMm + plinthH;
-  const totalSideD = activeModule.depthMm + frontTh;
+  const totalSideD = activeModule.depthMm + frontTh + (isBaseUnit ? effectiveCtOverhang : 0);
 
   // =========================================================================
   // LEFT SVG GEOMETRY: Side Section A-A (left half) + Front View (right half)
@@ -367,17 +394,93 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
                   />
                 )}
 
-                {/* Kitchen Countertop on Base Units */}
-                {isBaseUnit && (
-                  <rect
-                    x={sx(frontZ0 - 18)}
-                    y={sy(cabTopY + project.kitchenCountertopThicknessMm)}
-                    width={(activeModule.depthMm + frontTh + 24) * sideScale}
-                    height={Math.max(3, project.kitchenCountertopThicknessMm * sideScale)}
-                    fill="rgba(229, 153, 52, 0.22)"
-                    stroke="#E59934"
-                    strokeWidth="1.2"
-                  />
+                {/* Kitchen Countertop on Base Units (+ Induction Cutout & Thermal Shield) */}
+                {isBaseUnit && ctCfg.enabled && (
+                  <>
+                    <rect
+                      x={sx(corpZ0 - effectiveCtOverhang)}
+                      y={sy(cabTopY + effectiveCtThickness)}
+                      width={(activeModule.depthMm + effectiveCtOverhang + 6) * sideScale}
+                      height={Math.max(2.6, effectiveCtThickness * sideScale)}
+                      fill="rgba(229, 153, 52, 0.24)"
+                      stroke="#E59934"
+                      strokeWidth="1.2"
+                    />
+                    {hasCooktop && (
+                      <>
+                        {/* Induction Cooktop Cutout Profile in Countertop */}
+                        <rect
+                          x={sx(corpZ0 + 45)}
+                          y={sy(
+                            cabTopY +
+                              effectiveCtThickness +
+                              (activeModule.cooktop?.mountMode === 'FLUSH_RECESSED' ? 1 : 6)
+                          )}
+                          width={Math.min(490, activeModule.depthMm - 80) * sideScale}
+                          height={Math.max(4, (effectiveCtThickness + 16) * sideScale)}
+                          fill="rgba(239, 68, 68, 0.28)"
+                          stroke="#EF4444"
+                          strokeWidth="1.2"
+                        />
+                        {/* Thermal Shield Shelf below Induction */}
+                        <line
+                          x1={sx(corpZ0 + 10)}
+                          y1={sy(cabTopY - 62)}
+                          x2={sx(corpZ1 - 24)}
+                          y2={sy(cabTopY - 62)}
+                          stroke="#EF4444"
+                          strokeWidth="1.4"
+                          strokeDasharray="3 2"
+                        />
+                      </>
+                    )}
+                  </>
+                )}
+
+                {/* Starke / Sevroll / TopLine Sliding Top & Bottom Dual Tracks + 95mm Recessed Zone */}
+                {isSlidingWardrobe && slidingTrackZoneMm > 0 && (
+                  <>
+                    {/* Top Dual Track */}
+                    <rect
+                      x={sx(corpZ0 + 2)}
+                      y={sy(cabTopY - corpTh)}
+                      width={Math.max(5, (slidingTrackZoneMm - 6) * sideScale)}
+                      height={Math.max(3.5, 42 * sideScale)}
+                      fill="rgba(148, 163, 184, 0.4)"
+                      stroke="#CBD5E1"
+                      strokeWidth="1"
+                    />
+                    {/* Bottom Dual Track */}
+                    <rect
+                      x={sx(corpZ0 + 2)}
+                      y={sy(cabBottomY + corpTh + 24)}
+                      width={Math.max(5, (slidingTrackZoneMm - 6) * sideScale)}
+                      height={Math.max(2.5, 24 * sideScale)}
+                      fill="rgba(148, 163, 184, 0.4)"
+                      stroke="#CBD5E1"
+                      strokeWidth="1"
+                    />
+                    {/* Dashed Track Zone Setback Line (95 mm) */}
+                    <line
+                      x1={sx(corpZ0 + slidingTrackZoneMm)}
+                      y1={sy(cabBottomY + corpTh)}
+                      x2={sx(corpZ0 + slidingTrackZoneMm)}
+                      y2={sy(cabTopY - corpTh)}
+                      stroke="#E59934"
+                      strokeWidth="1"
+                      strokeDasharray="3 2"
+                    />
+                    <text
+                      x={sx(corpZ0 + slidingTrackZoneMm / 2)}
+                      y={sy(cabTopY - 120)}
+                      textAnchor="middle"
+                      fill="#E59934"
+                      fontSize="7"
+                      fontFamily="monospace"
+                    >
+                      tor {slidingTrackZoneMm}
+                    </text>
+                  </>
                 )}
 
                 {/* Back HDF (Applied vs Grooved) */}
@@ -412,29 +515,40 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
                   </>
                 )}
 
-                {/* Internal Shelves or Drawers in Side Section */}
+                {/* Internal Shelves or Drawers + Metallic Runners in Side Section */}
                 {activeModule.drawers && activeModule.drawers.count > 0 ? (
                   Array.from({ length: activeModule.drawers.count }, (_, idx) => {
                     const count = activeModule.drawers!.count;
+                    const topClear = hasCooktop ? 95 : 40;
                     const boxY =
                       cabBottomY +
                       35 +
-                      ((activeModule.heightMm - 70) * idx) / Math.max(1, count);
+                      ((activeModule.heightMm - topClear - 35) * idx) / Math.max(1, count);
                     const runnerLen = Math.min(
                       activeModule.depthMm - 25,
                       activeModule.drawers!.nominalRunnerLengthMm
                     );
                     return (
-                      <rect
-                        key={idx}
-                        x={sx(corpZ0 + 6)}
-                        y={sy(boxY + 85)}
-                        width={runnerLen * sideScale}
-                        height={Math.max(6, 85 * sideScale)}
-                        fill="rgba(56, 189, 248, 0.1)"
-                        stroke="rgba(56, 189, 248, 0.65)"
-                        strokeWidth="1"
-                      />
+                      <g key={idx}>
+                        <rect
+                          x={sx(corpZ0 + 6)}
+                          y={sy(boxY + 82)}
+                          width={runnerLen * sideScale}
+                          height={Math.max(6, 82 * sideScale)}
+                          fill="rgba(56, 189, 248, 0.1)"
+                          stroke="rgba(56, 189, 248, 0.65)"
+                          strokeWidth="1"
+                        />
+                        {/* Metallic Side Drawer Runner Rail */}
+                        <line
+                          x1={sx(corpZ0 + 4)}
+                          y1={sy(boxY + 12)}
+                          x2={sx(corpZ0 + 4 + runnerLen)}
+                          y2={sy(boxY + 12)}
+                          stroke="#CBD5E1"
+                          strokeWidth="2.2"
+                        />
+                      </g>
                     );
                   })
                 ) : (
@@ -443,27 +557,28 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
                       7,
                       activeModule.wardrobeSections?.[0]?.shelfCount ?? activeModule.shelfCount
                     );
+                    const shelfStartZ = corpZ0 + (isSlidingWardrobe ? slidingTrackZoneMm + 4 : 10);
                     return Array.from({ length: shelfTotal }, (_, idx) => {
                       const ratio = (idx + 1) / (shelfTotal + 1);
                       const yFromBase = activeModule.heightMm * ratio;
-                      let shelfD =
+                      let shelfEndZ =
                         joinery.backMountMode === 'GROOVED'
-                          ? activeModule.depthMm - joinery.backGrooveSetbackMm - hdfTh - 8
-                          : activeModule.depthMm - 15;
+                          ? corpZ1 - joinery.backGrooveSetbackMm - hdfTh - 8
+                          : corpZ1 - 15;
                       if (hasBackSlope && yFromBase > backKneeMm) {
                         const t =
                           (yFromBase - backKneeMm) /
                           Math.max(1, activeModule.heightMm - backKneeMm);
                         const availD =
                           activeModule.depthMm - t * (activeModule.depthMm - topDepthMm);
-                        shelfD = Math.min(shelfD, availD - 18);
+                        shelfEndZ = Math.min(shelfEndZ, corpZ0 + availD - 18);
                       }
                       return (
                         <line
                           key={idx}
-                          x1={sx(corpZ0 + 10)}
+                          x1={sx(shelfStartZ)}
                           y1={sy(cabBottomY + yFromBase)}
-                          x2={sx(corpZ0 + Math.max(40, shelfD))}
+                          x2={sx(Math.max(shelfStartZ + 30, shelfEndZ))}
                           y2={sy(cabBottomY + yFromBase)}
                           stroke="rgba(255,255,255,0.55)"
                           strokeWidth="1.6"
@@ -612,7 +727,12 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
               fontSize="8.2"
               fontFamily="monospace"
             >
-              Szer. {activeModule.widthMm} mm · Płyta {corpTh}/{frontTh} mm
+              Szer. {activeModule.widthMm} mm ·{' '}
+              {hasLeftSlope || hasRightSlope
+                ? `Kolankowa ${hasLeftSlope ? leftKnee : rightKnee} mm`
+                : activeModule.drawers?.runnerBrand
+                ? DRAWER_RUNNER_BRAND_META[activeModule.drawers.runnerBrand].label.split(' (')[0]
+                : `Płyta ${corpTh}/${frontTh} mm`}
             </text>
           </svg>
         </div>
@@ -682,9 +802,82 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
               const x1 = x0 + drawL;
               const y1 = y0 + drawW;
 
+              const isCountertopPart = p.category === 'COUNTERTOP';
+              const cutouts = p.countertopCutouts ?? [];
+              const jointCutouts = cutouts.filter((c) => c.kind === 'EUROJOINT');
+              const jointCutout = jointCutouts[0];
+              const agdCutouts = cutouts.filter((c) => c.kind !== 'EUROJOINT');
+
+              // Countertop CNC outline matching viyarExporter.ts computeCountertop2DBlueprint:
+              // y0 = rear wall (Z=0), y1 = front postforming edge (Z=W)
+              let countertopPoly: string | null = null;
+              if (isCountertopPart && jointCutouts.length > 0) {
+                const sxPt = (mmX: number) => x0 + clampNum(mmX / L, 0, 1) * drawL;
+                const hasMiterLeft = jointCutouts.some((c) => c.jointRole === 'MITER_45_LEFT');
+                const hasMiterRight = jointCutouts.some((c) => c.jointRole === 'MITER_45_RIGHT');
+                const femaleNotches = jointCutouts
+                  .filter((c) => c.jointRole === 'FEMALE_POCKET')
+                  .sort((a, b) => a.centerXMm - b.centerXMm);
+                const maleTongues = jointCutouts.filter((c) => c.jointRole === 'MALE_TONGUE');
+
+                if (femaleNotches.length > 0 || hasMiterLeft || hasMiterRight) {
+                  const miterDx = Math.min(drawL * 0.35, drawW);
+                  const frontLeftX = hasMiterLeft ? x0 + miterDx : x0;
+                  const frontRightX = hasMiterRight ? x1 - miterDx : x1;
+
+                  const pts: Array<[number, number]> = [
+                    [x0, y0],
+                    [x1, y0],
+                    [frontRightX, y1],
+                  ];
+
+                  // Walk along front edge y1 from right to left inserting each female J-pocket
+                  for (let i = femaleNotches.length - 1; i >= 0; i--) {
+                    const notch = femaleNotches[i];
+                    const insetMm = clampNum(notch.cutoutDepthMm || 10, 4, 45);
+                    const insetPx = Math.max(4, Math.min(drawW * 0.25, (insetMm / W) * drawW));
+                    const halfW = Math.max(20, (notch.cutoutWidthMm || W) / 2);
+                    const nx0Px = clampNum(sxPt(notch.centerXMm - halfW), frontLeftX, frontRightX);
+                    const nx1Px = clampNum(sxPt(notch.centerXMm + halfW), frontLeftX, frontRightX);
+                    if (nx1Px - nx0Px >= 4) {
+                      pts.push(
+                        [nx1Px, y1],
+                        [nx1Px, y1 - insetPx],
+                        [nx0Px, y1 - insetPx],
+                        [nx0Px, y1]
+                      );
+                    }
+                  }
+
+                  pts.push([frontLeftX, y1]);
+                  countertopPoly = pts.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
+                } else if (maleTongues.length > 0) {
+                  const tongue = maleTongues[0];
+                  const isLeftEnd = tongue.centerXMm <= L * 0.5;
+                  const insetMm = clampNum(tongue.cutoutWidthMm || 10, 4, 30);
+                  const notchPx = Math.max(4, Math.min(drawL * 0.08, (insetMm / L) * drawL * 2));
+                  const jStepY = y1 - Math.max(5, drawW * 0.14);
+                  countertopPoly = isLeftEnd
+                    ? `${x0.toFixed(1)},${y0.toFixed(1)} ${x1.toFixed(1)},${y0.toFixed(
+                        1
+                      )} ${x1.toFixed(1)},${y1.toFixed(1)} ${(x0 + notchPx).toFixed(1)},${y1.toFixed(
+                        1
+                      )} ${(x0 + notchPx).toFixed(1)},${jStepY.toFixed(1)} ${x0.toFixed(1)},${(
+                        jStepY - 3
+                      ).toFixed(1)}`
+                    : `${x0.toFixed(1)},${y0.toFixed(1)} ${x1.toFixed(1)},${y0.toFixed(
+                        1
+                      )} ${x1.toFixed(1)},${(jStepY - 3).toFixed(1)} ${(x1 - notchPx).toFixed(
+                        1
+                      )},${jStepY.toFixed(1)} ${(x1 - notchPx).toFixed(1)},${y1.toFixed(
+                        1
+                      )} ${x0.toFixed(1)},${y1.toFixed(1)}`;
+                }
+              }
+
               // Bevel polygon if attic sloped part (laid horizontally: X = L = height, Y = W = width/depth)
               let bevelPoly: string | null = null;
-              if (p.bevel) {
+              if (p.bevel && !isCountertopPart) {
                 if (p.bevel.shape === 'BACK_SLOPE_TRAPEZOID') {
                   const rearKneeMm = Math.min(p.bevel.heightLeftMm, p.bevel.heightRightMm);
                   const xKnee = x0 + drawL * clampNum(rearKneeMm / L, 0, 1);
@@ -712,8 +905,28 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
                   role="img"
                   aria-label={`Rysunek CNC formatki ${p.symbol}`}
                 >
-                  {/* Base rectangle / bevel contour */}
-                  {bevelPoly ? (
+                  {/* Base rectangle / countertop joint / bevel contour */}
+                  {countertopPoly ? (
+                    <>
+                      <rect
+                        x={x0}
+                        y={y0}
+                        width={drawL}
+                        height={drawW}
+                        fill="none"
+                        stroke="rgba(255, 255, 255, 0.16)"
+                        strokeWidth="1"
+                        strokeDasharray="3 2"
+                      />
+                      <polygon
+                        points={countertopPoly}
+                        fill="rgba(229, 153, 52, 0.1)"
+                        stroke="#E59934"
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                      />
+                    </>
+                  ) : bevelPoly ? (
                     <>
                       <rect
                         x={x0}
@@ -745,7 +958,7 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
                   )}
 
                   {/* 4 Color-Coded Edges: Góra D1, Dół D2, Lewo S1, Prawo S2 */}
-                  {!bevelPoly && (
+                  {!bevelPoly && !countertopPoly && (
                     <>
                       {/* Góra D1 */}
                       <line
@@ -832,8 +1045,201 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
                     S2:{p.edgeS2Mm}
                   </text>
 
-                  {/* BelViso Front Milling Overlay */}
-                  {milling === 'BELVISO_SHAKER_FRAME' || milling === 'BELVISO_MICRO_FRAME' ? (
+                  {/* Countertop CNC Cutouts (CUTOUT_AGD + Underside Eurojoint/K-TOP Bolt Pockets) */}
+                  {isCountertopPart && (
+                    <>
+                      {agdCutouts.map((cut) => {
+                        const cutW = clampNum((cut.cutoutWidthMm / L) * drawL, 12, drawL - 8);
+                        const cutH = clampNum((cut.cutoutDepthMm / W) * drawW, 10, drawW - 6);
+                        const cx = x0 + clampNum(cut.centerXMm / L, 0.12, 0.88) * drawL;
+                        const cy = y0 + clampNum(cut.centerZMm / W, 0.2, 0.8) * drawW;
+                        return (
+                          <g key={cut.id}>
+                            {cut.flushStepMm && cut.flushStepMm > 0 && (
+                              <rect
+                                x={cx - cutW / 2 - 2.5}
+                                y={cy - cutH / 2 - 2.5}
+                                width={cutW + 5}
+                                height={cutH + 5}
+                                rx="2"
+                                fill="none"
+                                stroke="#E59934"
+                                strokeWidth="1"
+                                strokeDasharray="3 1.5"
+                              />
+                            )}
+                            <rect
+                              x={cx - cutW / 2}
+                              y={cy - cutH / 2}
+                              width={cutW}
+                              height={cutH}
+                              rx="2.5"
+                              fill="rgba(239, 68, 68, 0.22)"
+                              stroke="#EF4444"
+                              strokeWidth="1.4"
+                            />
+                            <text
+                              x={cx}
+                              y={cy + 3}
+                              textAnchor="middle"
+                              fill="#FCA5A5"
+                              fontSize="6.8"
+                              fontFamily="monospace"
+                            >
+                              {cut.kind === 'COOKTOP' ? 'IND' : 'ZLEW'}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      {jointCutouts.map((jc) => {
+                        const role = jc.jointRole ?? 'FEMALE_POCKET';
+                        const sxPt = (mmX: number) => x0 + clampNum(mmX / L, 0, 1) * drawL;
+
+                        if (role === 'FEMALE_POCKET') {
+                          const insetMm = clampNum(jc.cutoutDepthMm || 10, 4, 45);
+                          const insetPx = Math.max(4, Math.min(drawW * 0.25, (insetMm / W) * drawW));
+                          const halfW = Math.max(20, (jc.cutoutWidthMm || W) / 2);
+                          const nx0Px = clampNum(sxPt(jc.centerXMm - halfW), x0, x1);
+                          const nx1Px = clampNum(sxPt(jc.centerXMm + halfW), x0, x1);
+                          const boltLenPx = Math.max(9, Math.min(drawW * 0.4, (68 / W) * drawW));
+                          return (
+                            <g key={jc.id}>
+                              {[0.22, 0.5, 0.78].map((frac, idx) => {
+                                const bx = nx0Px + (nx1Px - nx0Px) * frac;
+                                const byStart = y1 - insetPx;
+                                const byEnd = Math.max(y0 + 5, byStart - boltLenPx);
+                                return (
+                                  <g key={idx}>
+                                    <line
+                                      x1={bx}
+                                      y1={byStart}
+                                      x2={bx}
+                                      y2={byEnd}
+                                      stroke="#38BDF8"
+                                      strokeWidth="1.1"
+                                    />
+                                    <circle
+                                      cx={bx}
+                                      cy={byEnd}
+                                      r="2.4"
+                                      fill="rgba(56, 189, 248, 0.35)"
+                                      stroke="#38BDF8"
+                                      strokeWidth="1"
+                                    />
+                                  </g>
+                                );
+                              })}
+                            </g>
+                          );
+                        }
+
+                        if (role === 'MITER_45_LEFT' || role === 'MITER_45_RIGHT') {
+                          const miterDx = Math.min(drawL * 0.35, drawW);
+                          const isLeft = role === 'MITER_45_LEFT';
+                          return (
+                            <g key={jc.id}>
+                              {[0.25, 0.52, 0.78].map((t, idx) => {
+                                const mx = isLeft
+                                  ? x0 + miterDx * (1 - t)
+                                  : x1 - miterDx * (1 - t);
+                                const my = y1 - drawW * t;
+                                const dx = isLeft ? 8 : -8;
+                                const dy = -8;
+                                return (
+                                  <g key={idx}>
+                                    <line
+                                      x1={mx}
+                                      y1={my}
+                                      x2={mx + dx}
+                                      y2={my + dy}
+                                      stroke="#38BDF8"
+                                      strokeWidth="1.1"
+                                    />
+                                    <circle
+                                      cx={mx + dx}
+                                      cy={my + dy}
+                                      r="2.3"
+                                      fill="rgba(56, 189, 248, 0.35)"
+                                      stroke="#38BDF8"
+                                      strokeWidth="1"
+                                    />
+                                  </g>
+                                );
+                              })}
+                            </g>
+                          );
+                        }
+
+                        // MALE_TONGUE or INLINE_SPLICE: check left vs right end via centerXMm <= L * 0.5
+                        const isInline = role === 'INLINE_SPLICE';
+                        const isLeftEnd = jc.centerXMm <= L * 0.5;
+                        const seamPx = isInline ? sxPt(jc.centerXMm) : isLeftEnd ? x0 : x1;
+                        const dir = isInline ? 0 : isLeftEnd ? 1 : -1;
+                        return (
+                          <g key={jc.id}>
+                            {isInline && (
+                              <line
+                                x1={seamPx}
+                                y1={y0}
+                                x2={seamPx}
+                                y2={y1}
+                                stroke="#E59934"
+                                strokeWidth="1.4"
+                                strokeDasharray="3 2"
+                              />
+                            )}
+                            {[0.24, 0.5, 0.76].map((frac, idx) => {
+                              const by = y0 + drawW * frac;
+                              const bx1 = isInline ? seamPx - 7 : seamPx + dir * 2;
+                              const bx2 = isInline ? seamPx + 7 : seamPx + dir * 13;
+                              const circleX = isInline ? seamPx : seamPx + dir * 11;
+                              return (
+                                <g key={idx}>
+                                  <line
+                                    x1={bx1}
+                                    y1={by}
+                                    x2={bx2}
+                                    y2={by}
+                                    stroke="#38BDF8"
+                                    strokeWidth="1.1"
+                                  />
+                                  <circle
+                                    cx={circleX}
+                                    cy={by}
+                                    r="2.4"
+                                    fill="rgba(56, 189, 248, 0.35)"
+                                    stroke="#38BDF8"
+                                    strokeWidth="1"
+                                  />
+                                </g>
+                              );
+                            })}
+                          </g>
+                        );
+                      })}
+                    </>
+                  )}
+
+                  {/* BelViso Front Milling Overlay (Shaker / J-Pull / Fluted Lamella) */}
+                  {milling === 'BELVISO_FLUTED_LAMELLA' ? (
+                    <g opacity="0.55">
+                      {Array.from({ length: Math.min(18, Math.max(6, Math.floor(drawL / 10))) }, (_, idx, ) => {
+                        const lx = x0 + 6 + idx * ((drawL - 12) / Math.max(5, Math.min(17, Math.floor(drawL / 10) - 1)));
+                        return (
+                          <line
+                            key={idx}
+                            x1={lx}
+                            y1={y0 + 3}
+                            x2={lx}
+                            y2={y1 - 3}
+                            stroke="#E59934"
+                            strokeWidth="0.9"
+                          />
+                        );
+                      })}
+                    </g>
+                  ) : milling === 'BELVISO_SHAKER_FRAME' || milling === 'BELVISO_MICRO_FRAME' ? (
                     <rect
                       x={x0 + Math.min(14, drawL * 0.14)}
                       y={y0 + Math.min(14, drawW * 0.14)}
@@ -987,6 +1393,25 @@ export const TechnicalCrossSectionPanel: React.FC<TechnicalCrossSectionPanelProp
                     Słój: {GRAIN_MODE_LABELS[p.grainMode]?.short}
                     {p.sheetSizeLabel ? ` · ${p.sheetSizeLabel}` : ''}
                   </text>
+
+                  {isCountertopPart && agdCutouts.length > 0 && (
+                    <text x="286" y="137" fill="#FCA5A5" fontSize="7.6" fontFamily="monospace">
+                      CNC: {agdCutouts[0].label.slice(0, 14)} {formatMm(agdCutouts[0].cutoutWidthMm)}×
+                      {formatMm(agdCutouts[0].cutoutDepthMm)}
+                    </text>
+                  )}
+
+                  {isCountertopPart && jointCutout && (
+                    <text x="286" y="150" fill="#38BDF8" fontSize="7.5" fontFamily="monospace">
+                      {jointCutout.jointRole === 'MITER_45_LEFT' ||
+                      jointCutout.jointRole === 'MITER_45_RIGHT'
+                        ? 'Zacięcie 45° CNC'
+                        : jointCutout.jointRole === 'INLINE_SPLICE'
+                        ? 'Łączenie proste'
+                        : `Eurozłącze (${jointCutout.jointRole === 'MALE_TONGUE' ? 'wypust' : 'gniazdo'})`}{' '}
+                      · śruby gł.{jointCutout.connectorBoltDepthMm ?? (p.thicknessMm <= 12 ? 8 : 22)}
+                    </text>
+                  )}
 
                   {p.hingeDrilling && (
                     <>

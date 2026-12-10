@@ -50,29 +50,41 @@ export interface ViyarCatalogModalProps {
 
 type CatalogFilterTab =
   | 'ALL'
-  | 'BOARDS_EGGER_KRONO'
+  | 'PVC_AND_VENEER'
+  | 'BOARDS_CLEAF_EGGER'
   | 'BELVISO_MDF'
   | 'AGT_FENIX'
+  | 'VITRINE_GLASS'
   | 'CUSTOM';
 
 const BRAND_OPTIONS = [
   'Egger (Viyar.pl)',
   'Kronospan (Viyar.pl)',
+  'BelViso Folia PVC (Viyar.pl)',
+  'BelViso Fornir (Viyar.pl)',
   'BelViso / ViyarFronts',
+  'BelViso Glass (Viyar.pl)',
+  'Cleaf (Viyar.pl)',
   'AGT (Viyar.pl)',
   'Swiss Krono (Viyar.pl)',
-  'Cleaf (Viyar.pl)',
   'Inna (Viyar.pl)',
 ];
 
 function matchesCatalogTab(d: MaterialDecorSpec, tab: CatalogFilterTab): boolean {
-  if (d.id === 'HDF_RAW') return tab === 'ALL' || tab === 'BOARDS_EGGER_KRONO';
+  if (d.id === 'HDF_RAW') return tab === 'ALL' || tab === 'BOARDS_CLEAF_EGGER';
   switch (tab) {
     case 'ALL':
       return true;
     case 'CUSTOM':
       return Boolean(d.isCustom);
-    case 'BOARDS_EGGER_KRONO':
+    case 'PVC_AND_VENEER':
+      return (
+        d.viyarCategory === 'PVC_FOIL_BELVISO' ||
+        d.viyarCategory === 'NATURAL_VENEER_BELVISO' ||
+        d.frontMillingProfile === 'BELVISO_FLUTED_LAMELLA' ||
+        d.frontMillingProfile === 'BELVISO_VENETO_VENEER'
+      );
+    case 'BOARDS_CLEAF_EGGER':
       return (
         d.viyarCategory === 'LAMINATED_BOARD' ||
         d.viyarCategory === 'HDF_BOARD' ||
@@ -81,8 +93,7 @@ function matchesCatalogTab(d: MaterialDecorSpec, tab: CatalogFilterTab): boolean
     case 'BELVISO_MDF':
       return (
         d.viyarCategory === 'MDF_PAINTED_FRONT' ||
-        d.viyarCategory === 'MDF_MILLED_FRONT' ||
-        Boolean(d.brand?.toLowerCase().includes('belviso'))
+        d.viyarCategory === 'MDF_MILLED_FRONT'
       );
     case 'AGT_FENIX':
       return (
@@ -90,6 +101,12 @@ function matchesCatalogTab(d: MaterialDecorSpec, tab: CatalogFilterTab): boolean
         d.viyarCategory === 'COMPACT_FENIX' ||
         Boolean(d.brand?.toLowerCase().includes('agt')) ||
         Boolean(d.brand?.toLowerCase().includes('fenix'))
+      );
+    case 'VITRINE_GLASS':
+      return (
+        d.viyarCategory === 'BELVISO_ALU_GLASS' ||
+        d.viyarCategory === 'GLASS_MIRROR' ||
+        Boolean(d.isGlass)
       );
   }
 }
@@ -260,12 +277,14 @@ export const ViyarCatalogModal: React.FC<ViyarCatalogModalProps> = ({
             {(
               [
                 { id: 'ALL', label: 'Wszystkie' },
-                { id: 'BOARDS_EGGER_KRONO', label: 'Płyty Egger / Kronospan' },
-                { id: 'BELVISO_MDF', label: 'Fronty BelViso MDF lakier / frez' },
-                { id: 'AGT_FENIX', label: 'Fronty AGT / Fenix' },
+                { id: 'PVC_AND_VENEER', label: 'Fronty w okleinie (PVC / Fornir)' },
+                { id: 'BOARDS_CLEAF_EGGER', label: 'Płyty Cleaf / Egger' },
+                { id: 'BELVISO_MDF', label: 'BelViso Lakier / Frez' },
+                { id: 'AGT_FENIX', label: 'AGT / Fenix' },
+                { id: 'VITRINE_GLASS', label: 'Witryny Glass' },
                 {
                   id: 'CUSTOM',
-                  label: `Własne materiały Viyar (${(project.customDecors ?? []).length})`,
+                  label: `Własne (${(project.customDecors ?? []).length})`,
                 },
               ] as Array<{ id: CatalogFilterTab; label: string }>
             ).map((t) => (
@@ -342,15 +361,28 @@ export const ViyarCatalogModal: React.FC<ViyarCatalogModalProps> = ({
                       }`}
                       style={{
                         backgroundColor: d.hexColor,
-                        backgroundImage: d.isReflective
-                          ? 'linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(145,168,190,0.25) 50%, rgba(255,255,255,0.4) 100%)'
-                          : undefined,
+                        backgroundImage:
+                          milling === 'BELVISO_FLUTED_LAMELLA'
+                            ? 'repeating-linear-gradient(90deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 3px, rgba(255,255,255,0.12) 3px, rgba(255,255,255,0.12) 7px)'
+                            : d.isReflective
+                            ? 'linear-gradient(135deg, rgba(255,255,255,0.55) 0%, rgba(145,168,190,0.25) 50%, rgba(255,255,255,0.4) 100%)'
+                            : undefined,
                       }}
                     >
-                      <span className="ws-viyar-sku-pill">
-                        art. {d.viyarArticleCode ?? d.id}
-                      </span>
-                      <div style={{ display: 'flex', gap: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                        <span className="ws-viyar-sku-pill">
+                          art. {d.viyarArticleCode ?? d.id}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: '3px',
+                          flexWrap: 'nowrap',
+                          justifyContent: 'flex-end',
+                          overflow: 'hidden',
+                        }}
+                      >
                         {milling && milling !== 'FLAT' && (
                           <span
                             className="ws-viyar-sku-pill"
@@ -360,16 +392,39 @@ export const ViyarCatalogModal: React.FC<ViyarCatalogModalProps> = ({
                               ? 'J-Pull'
                               : milling === 'BELVISO_SHAKER_FRAME'
                               ? 'Ramiak'
+                              : milling === 'BELVISO_FLUTED_LAMELLA'
+                              ? 'Ryflowany'
+                              : milling === 'BELVISO_VENETO_VENEER'
+                              ? 'Fornir'
+                              : milling === 'BELVISO_ALU_GLASS_FRAME'
+                              ? 'Ramka Alu'
                               : 'Mikroramka'}
                           </span>
                         )}
+                        {d.viyarCategory === 'PVC_FOIL_BELVISO' && (
+                          <span
+                            className="ws-viyar-sku-pill"
+                            style={{ color: '#2EA073', borderColor: 'rgba(46,160,115,0.45)' }}
+                          >
+                            PVC 0 mm
+                          </span>
+                        )}
+                        {d.viyarCategory === 'NATURAL_VENEER_BELVISO' &&
+                          milling !== 'BELVISO_VENETO_VENEER' && (
+                            <span
+                              className="ws-viyar-sku-pill"
+                              style={{ color: '#E59934', borderColor: 'rgba(229,153,52,0.45)' }}
+                            >
+                              Fornir
+                            </span>
+                          )}
                         {d.hasWoodGrain && (
                           <span
                             className="ws-viyar-sku-pill"
                             style={{ color: 'var(--ink-primary)', borderColor: 'var(--border-strong)' }}
                             title="Materiał ze słojem kierunkowym"
                           >
-                            <GrainDirectionIcon mode="LENGTH" size={11} /> Słój
+                            <GrainDirectionIcon mode="LENGTH" size={10} /> Słój
                           </span>
                         )}
                       </div>
@@ -570,6 +625,29 @@ export const ViyarCatalogModal: React.FC<ViyarCatalogModalProps> = ({
                         setNewRecEdge(0);
                         setNewSheetLen(2750);
                         setNewSheetWid(1830);
+                      } else if (cat === 'PVC_FOIL_BELVISO') {
+                        setNewThickness(19);
+                        setNewRecEdge(0);
+                        setNewSheetLen(2750);
+                        setNewSheetWid(1220);
+                      } else if (cat === 'NATURAL_VENEER_BELVISO') {
+                        setNewThickness(19);
+                        setNewRecEdge(1);
+                        setNewSheetLen(2800);
+                        setNewSheetWid(2070);
+                        setNewMilling('BELVISO_VENETO_VENEER');
+                        setNewHasGrain(true);
+                      } else if (cat === 'BELVISO_ALU_GLASS') {
+                        setNewThickness(19);
+                        setNewRecEdge(0);
+                        setNewSheetLen(2550);
+                        setNewSheetWid(1605);
+                        setNewMilling('BELVISO_ALU_GLASS_FRAME');
+                      } else if (cat === 'HPL_COUNTERTOP') {
+                        setNewThickness(36);
+                        setNewRecEdge(1);
+                        setNewSheetLen(4100);
+                        setNewSheetWid(600);
                       } else if (cat === 'ACRYLIC_AGT_FRONT') {
                         setNewThickness(18);
                         setNewRecEdge(1);

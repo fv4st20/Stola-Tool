@@ -1,32 +1,32 @@
-# StolarzCAD 3D (V2) — Wymiarowanie Kuchni, Szaf i Poddaszy, Rzut Domu, AGD/RTV i ViyarPro
+# StolarzCAD 3D (V3) — Rozkrój Kuchni, Szaf i Poddaszy (Kolankowa 100 cm), Blaty HPL CNC, Okleiny i Okucia ViyarPro
 
-Natywna aplikacja okienkowa na Windows (Electron + React + TypeScript + Three.js, w 100% po polsku) dla stolarza meblowego do pełnego wymiarowania formatek frontów, elementów widocznych, korpusów, szuflad i pleców HDF, projektowania na podkładzie rzutu domu z wyposażeniem AGD/RTV, podglądu przekrojów technicznych 2D oraz bezpośredniego eksportu do **ViyarPro (`viyar.pl`)** i arkuszy Excel (`.xlsx` / `.csv`).
+Natywna aplikacja okienkowa na Windows (Electron + React + TypeScript + Three.js, w 100% po polsku) dla stolarza meblowego do pełnego wymiarowania formatek frontów, elementów widocznych, korpusów, szuflad, pleców HDF i **blatów HPL z obróbką CNC**, projektowania na podkładzie rzutu domu z wyposażeniem AGD/RTV, podglądu przekrojów technicznych 2D oraz bezpośredniego eksportu do **ViyarPro (`viyar.pl`)** i arkuszy Excel (`.xlsx` / `.csv`).
 
-## Co nowego w wersji V2
+## Co nowego w wersji V3
 
-- **Wgrywanie projektu domu (rzut architektoniczny `JPG / PNG / WEBP`)**:
-  - Kalibracja skali 2 kliknięciami na dowolnej linii wymiarowej rzutu (`px -> mm`), kadrowanie pomieszczenia oraz wyświetlanie podkładu 1:1 na podłodze w scenie 3D i w widoku **Rzut 2D (Plan)**.
-  - Kalkulator skosu dachu z linii poddasza **`LINIA H=140 cm`** oraz **`LINIA H=220 cm`** wyliczający automatycznie wysokość ścianki kolankowej i kąt połaci `α°`.
-  - Wbudowane gotowe projekty na rzucie domu: *Parter — Aneks kuchenny 421×273 cm + AGD i Viyar* oraz *Poddasze — Pokój 319×512 cm (H=140/220) + RTV 65"*.
-- **Wyposażenie AGD / RTV, okna, drzwi i przeszkody budowlane**:
-  - 10 obiektów 3D/2D: lodówka wolnostojąca, pralka (z kontrolą luzu wibracyjnego `min. 15 mm`), suszarka, telewizor `55"–75"`, zmywarka wolnostojąca, kuchenka z okapem, okno z parapetem, drzwi ze strefą otwierania, pion kanalizacyjny `20×20 cm` oraz grzejnik.
-  - Automatyczna detekcja kolizji szafek z obiektami AGD/pionami, ostrzeżenie o zbyt małym luzie przy pralce oraz o zasłonięciu światła okna wysoką zabudową.
-- **Przeciąganie szafek i sprzętów myszką (`Drag & Drop` 3D i Rzut 2D)**:
-  - Swobodne przestawianie szafek i wyposażenia lewym przyciskiem myszy na podłodze w 3D oraz w ortogonalnym widoku **Rzut 2D (Plan)**.
-  - Magnetyczne przyciąganie (`20 mm`) do ścian pomieszczenia, boków sąsiednich szafek oraz sprzętów AGD z uwzględnieniem wymaganych luzów (`Shift` / `Alt` — ruch swobodny `1 mm`, `R` — obrót o `90°`, pojedynczy zapis ruchu do `Ctrl+Z`).
-- **Katalog płyt, obrzeży i frontów Viyar (`viyar.pl`) + własne materiały**:
-  - Wbudowany katalog popularnych płyt i frontów z oferty Viyar Polska (*Egger, Kronospan, BelViso MDF lakier mat / J-Pull / ramiak Shaker, AGT Supramat, Fenix NTM*) z kodami artykułów Viyar i rzeczywistymi formatami arkuszy (`2800×2070`, `2750×1220`, `3050×1300 mm`).
-  - Kreator dodawania własnych płyt, frontów i obrzeży z `viyar.pl` zapisywany trwale w aplikacji.
-- **Przekroje techniczne 2D oraz bezpośredni eksport do ViyarPro**:
-  - Przekrój boczny `A-A` i widok frontowy szafki oraz rysunek wykonawczy CNC wybranej formatki/frontu (wymiar gotowy vs piłowy, obrzeża `D1/D2/S1/S2`, współrzędne puszek `Ø35×13 mm`, nut pod HDF, frezowania BelViso, skosy poddasza).
-  - Eksport natywnego pliku projektu **ViyarPro (`.project` XML — GibLab/Viyar)** z materiałami, obrzeżami i operacjami CNC, tabel **`.csv` pod konstruktor ViyarPro** oraz konturów 2D **`.dxf` (AutoCAD R12)** dla elementów skośnych i frezowanych frontów.
+- **29 typów modułów meblowych (+13 nowych szafek kuchennych)**:
+  - **Dolne i wyspowe**: Cargo dolne (`150–300 mm`), szafka pod płytę indukcyjną/gazową z przegrodą termiczną i szufladami, szafka narożna *Magic Corner / LeMans*, wysuwany sortownik śmieci, regał otwarty / butelczarka na wino oraz moduł wyspowy / półwyspowy z plecami meblowymi `18 / 19 mm`.
+  - **Górne, narożne, witryny i antresole**: Cargo górne, szafka pod okap do zabudowy (wkład / teleskop, kanał `Ø150`), szafka z ociekarką bez pełnego dna, szafka górna narożna L, szafka górna narożna ukośna `45°`, witryna przeszklona w ramce aluminiowej **BelViso Glass** oraz głęboka antresola podsufitowa.
+- **Moduł blatów kuchennych HPL (38 mm i kompakt 12 mm) + docięcie łączeń w ViyarPro**:
+  - Automatyczny podział ciągów dolnych i wyspowych na odcinki blatów (*Egger / Kronospan HPL 38 mm* oraz *Kompakt HPL 12 mm Fenix / Marmur*).
+  - **Docięcie łączenia blatu CNC pod ViyarPro**: zamek **Eurozłącze CNC** (automatyczny naddatek `+10 mm` / `5 / 23 mm` na blacie dochodzącym, wybór blatu przelotowego *Ściana główna* vs *Ramię boczne L*, gniazda śrub ściągających `22 mm` dla HPL `38 mm` oraz `8 mm K-TOP` dla kompaktów `12 mm`), **zacięcie narożne `45°` CNC** lub połączenie na listwę prostą + automatyczny podział odcinków `> 4100 mm`.
+  - Wycięcia CNC pod płyty grzewcze (`Indukcja 60`, `Indukcja 80`, `Indukcja 90 z wyciągiem`, `Gaz na szkle 60` — montaż nakładany lub zlicowany w HPL `12 mm`) i zlewy, z kontrolą bezpiecznych marginesów od krawędzi/złącza oraz eksportem `.dxf` R12 (`CONTOUR`, `CUTOUT_AGD`, `EUROJOINT_CNC`), `.project` XML i `.xlsx`.
+- **Fronty w okleinie ViyarPro (`viyar.pl`)**:
+  - **BelViso Folia PVC** (Alfatherm Serica mat, dekory drewna, fronty ryflowane / lamelowe — zamawiane na wymiar gotowy `0 mm` odjęcia obrzeża), **BelViso Fornir naturalny i modyfikowany ALPI** (z obrzeżem fornirowym `1 mm` i ciągłością słoja), płyty strukturalne **Cleaf** (PUR `1 mm`) oraz witryny **BelViso Glass**.
+- **Systemy prowadnic szuflad i mechanizmy drzwi przesuwnych Viyar.pl z blokadą błędów**:
+  - **Prowadnice**: *Blum Merivobox*, *Blum Tandembox Antaro*, *Blum Movento* (do skrzynek drewnianych ze sprzęgłami), *Hettich AvanTech YOU*, *Hettich Quadro V6* oraz *Muller Box Profi* — z dokładnymi odjęciami dna/tyłu i automatycznym doborem długości `NL` do głębokości korpusu (także pod skosem dachu!).
+  - **Drzwi przesuwne**: *Starke Slim*, *Starke Classic*, *Sevroll Concordia*, *Hettich TopLine L* — pełne zestawienie szyn dwutorowych, wózków łożyskowanych, samodomykaczy, rączek, szczotek i uszczelek, **automatyczne cofnięcie półek i przegród o `95 mm` pod tor** oraz matematyczna detekcja **strefy martwej szuflad wewnętrznych** (`SLIDING_DRAWER_DEAD_ZONE`).
+- **4 gotowe, w 100% bezbłędne projekty pod rzut domu (ścianka kolankowa poddasza `100 cm` = `1000 mm`)**:
+  1. *Parter — Kuchnia L 273×421 cm z Cargo, Indukcją 80 i Antresolami*
+  2. *Parter — Kuchnia z Półwyspem, Magic Corner i Blatem Kompakt 12 mm*
+  3. *Poddasze — Pokój lewy 11,23 m² (319×512 cm, Ścianka kolankowa 100 cm, Szafa przesuwna Starke + komoda pod skosem)*
+  4. *Poddasze — Pokój prawy 12,93 m² (356×512 cm, Ścianka kolankowa 100 cm, Garderoba na skosach w okleinie BelViso)*
 
-## Pełny zakres stolarski (V1 + V2)
+## Funkcje V2 i V1
 
-- **Pełny rozkrój mebli**: fronty i elementy widoczne (blendy, boki nakładane, cokoły), korpusy (boki przelotowe lub na wieńcu, trawersy `100 mm` lub pełny wieniec), szuflady systemowe `16 mm` (Tandembox / Merivobox / Axis) i skrzynkowe z płyty, plecy HDF (`nakładane` lub `wpuszczane w nut`) oraz systemy drzwi przesuwnych ze szprosami i lustrem.
-- **Wymiar gotowy vs wymiar cięcia**: automatyczne odejmowanie grubości obrzeży `0 / 0.8 / 1.0 / 2.0 mm` (`D1, D2` wzdłuż długości odejmowane od szerokości; `S1, S2` wzdłuż szerokości odejmowane od długości).
-- **Skosy poddaszowe i kolizje 3D**: skos boczny (`L / P / obustronny`) oraz skos tylny na plecach szafy + geometryczna detekcja uderzenia otwieranego skrzydła drzwi o pochyły sufit poddasza.
-- **Dwukierunkowy Excel (`.xlsx` / `.csv`)**: 7-arkuszowy skoroszyt zamówienia `.xlsx` (z kodami Viyar i bezstratnym zapisem całego projektu 3D w arkuszu `Dane Projektu`), eksport `.csv` dla *e-Rozrys* / *CutRite* oraz kreator importu zewnętrznych arkuszy z mapowaniem kolumn.
+- **Kalibracja rzutu domu (`JPG / PNG / WEBP`)**: 2-punktowa kalibracja skali z linii wymiarowej, kalkulator skosu z linii `LINIA H=140 cm` i `LINIA H=220 cm` (domyślna ścianka kolankowa `1000 mm` = `100 cm`) oraz podkład 1:1 na podłodze w 3D i w ortogonalnym widoku **Rzut 2D (Plan)**.
+- **Wyposażenie AGD / RTV, okna, drzwi i piony + `Drag & Drop` 3D/2D**: 10 obiektów wyposażenia z kontrolą kolizji i luzu wibracyjnego pralki (`min. 15 mm`) oraz przeciąganie myszką z przyciąganiem magnetycznym `20 mm` (`Shift`/`Alt` ruch swobodny, `R` obrót o `90°`).
+- **Przekroje 2D i dwukierunkowy eksport**: przekrój boczny `A-A`, rysunki wykonawcze CNC formatek i blatów, eksport **ViyarPro** (`.project` XML, `.csv`, `.dxf` R12) oraz wieloarkuszowy **Excel `.xlsx`** i `.csv` (*e-Rozrys* / *CutRite*).
 
 ## Szybki start
 

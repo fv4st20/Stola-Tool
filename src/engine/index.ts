@@ -5,8 +5,20 @@ import {
   ProjectCalculationResult,
   StolarzProject,
 } from '../types/domain';
+import { computeCountertopSegments } from './countertopCalc';
+import {
+  COUNTERTOP_CATALOG,
+  DEFAULT_COUNTERTOP_CONFIG,
+  getCountertopMaterialSpec,
+} from './countertopCatalog';
 import { DECOR_CATALOG, getAllDecors, getDecorSpec } from './decorCatalog';
 import { createDefaultModule } from './defaults';
+import {
+  DRAWER_RUNNER_CATALOG,
+  getDrawerRunnerPreset,
+  resolveFittedRunnerLengthMm,
+  STANDARD_RUNNER_LENGTHS_MM,
+} from './drawerRunnerCatalog';
 import {
   collectFixtureAndRoomCollisionWarnings,
   createDefaultFixture,
@@ -20,12 +32,32 @@ import {
   validateModuleDimensions,
 } from './hardwareHingesCalc';
 import { createModuleAccumulator, resolveModuleRules } from './partBuilder';
+import {
+  calculateSlidingSystemGeometry,
+  checkSlidingDrawerDeadZone,
+  computeSlidingTrackZoneDepthMm,
+  getSlidingTrackPreset,
+  SLIDING_TRACK_CATALOG,
+} from './slidingDoorCalc';
 import { calculateWardrobeModule } from './wardrobeAtticCalc';
 
 export {
   DECOR_CATALOG,
   getAllDecors,
   getDecorSpec,
+  COUNTERTOP_CATALOG,
+  getCountertopMaterialSpec,
+  DEFAULT_COUNTERTOP_CONFIG,
+  computeCountertopSegments,
+  DRAWER_RUNNER_CATALOG,
+  STANDARD_RUNNER_LENGTHS_MM,
+  getDrawerRunnerPreset,
+  resolveFittedRunnerLengthMm,
+  SLIDING_TRACK_CATALOG,
+  getSlidingTrackPreset,
+  computeSlidingTrackZoneDepthMm,
+  calculateSlidingSystemGeometry,
+  checkSlidingDrawerDeadZone,
   createDefaultModule,
   createDefaultFixture,
   solveAtticSlopeFromBlueprintLines,
@@ -35,7 +67,6 @@ export {
   calculateDoorHingeDrilling,
   getStandardHingeCupCount,
 } from './hardwareHingesCalc';
-export { calculateSlidingSystemGeometry } from './slidingDoorCalc';
 export {
   checkHingedDoorSlopeCollision,
   evaluateAtticDepthAtY,
@@ -43,11 +74,11 @@ export {
 } from './wardrobeAtticCalc';
 
 /**
- * Primary StolarzCAD calculation engine entrypoint (`shared_contract_v2.md` Section 2.1).
- * Deterministically computes cutlist parts (both Finished and Cut dimensions),
- * Viyar article & edge SKUs, CNC back-HDF grooves, edge tape meters, bevel cuts,
- * Ø35mm hinge positions, hardware list, actual-format sheet summaries,
- * and 3D engineering/slope/fixture collision warnings.
+ * Primary StolarzCAD calculation engine entrypoint (`shared_contract_v3.md` Section 2.1).
+ * Deterministically computes cutlist parts (Finished & Cut dimensions), HPL countertops & CNC cutouts,
+ * Viyar article & edge SKUs, BelViso PVC/Veneer/Glass front rules, CNC back-HDF grooves,
+ * drawer runner depth auto-fit, Starke/Sevroll/Hettich sliding track physics & dead-zone guards,
+ * Ø35mm hinge positions, consolidated hardware, actual-format sheet summaries, and 3D engineering warnings.
  */
 export function calculateProjectCutlist(
   project: StolarzProject
@@ -83,6 +114,12 @@ export function calculateProjectCutlist(
     rawHardware.push(...acc.hardware);
     allWarnings.push(...acc.warnings);
   }
+
+  // HPL Countertops + ViyarPro Eurojoint / Miter 45° + Cooktop/Sink CNC cutouts
+  const countertopResult = computeCountertopSegments(project);
+  allParts.push(...countertopResult.parts);
+  rawHardware.push(...countertopResult.hardware);
+  allWarnings.push(...countertopResult.warnings);
 
   const boardWarnings = collectBoardSizeWarnings(allParts, customDecors);
   allWarnings.push(...boardWarnings);

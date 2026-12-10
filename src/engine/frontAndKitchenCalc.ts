@@ -8,6 +8,10 @@ import {
   generateKitchenCarcassAndTrims,
   getInternalBackDeductionMm,
 } from './carcassCalc';
+import {
+  getDrawerRunnerPreset,
+  resolveFittedRunnerLengthMm,
+} from './drawerRunnerCatalog';
 import { calculateDoorHingeDrilling } from './hardwareHingesCalc';
 import {
   addHardware,
@@ -29,6 +33,8 @@ export const DEFAULT_DRAWER_SPEC: DrawerLayoutSpec = {
   systemBottomDeductionMm: 75,
   systemBackDeductionMm: 87,
   continuousGrain: true,
+  runnerBrand: 'BLUM_MERIVOBOX',
+  autoFitRunnerLength: true,
 };
 
 /**
@@ -72,7 +78,9 @@ export function computeDrawerFrontHeights(
 }
 
 /**
- * Generates internal box parts + runners for a single drawer (`SYSTEM_16MM` or `WOODEN_BOX`).
+ * Generates internal box parts + brand-exact Viyar.pl runners/couplings for a single drawer.
+ * Automatically clamps runner NL to `maxClearDepthMm - 10` when `autoFitRunnerLength !== false`,
+ * and emits `DRAWER_RUNNER_TOO_DEEP` if manually forced deeper than `maxClearDepthMm - 5`.
  */
 export function generateSingleDrawerBox(params: {
   acc: ModuleCalcAccumulator;
@@ -85,6 +93,7 @@ export function generateSingleDrawerBox(params: {
   drawerIndex1Based: number;
   symbolPrefix?: string;
   labelPrefix?: string;
+  forceLowTopProfile?: boolean;
 }): void {
   const {
     acc,
@@ -97,27 +106,75 @@ export function generateSingleDrawerBox(params: {
     drawerIndex1Based,
     symbolPrefix = 'SZ',
     labelPrefix = 'szuflady',
+    forceLowTopProfile = false,
   } = params;
 
-  const runnerMm = Math.min(
+  const hasExplicitBrand = Boolean(drawerSpec.runnerBrand);
+  const preset = getDrawerRunnerPreset(drawerSpec.runnerBrand);
+  const autoFit = drawerSpec.autoFitRunnerLength !== false;
+
+  const runnerMm = resolveFittedRunnerLengthMm(
     drawerSpec.nominalRunnerLengthMm,
-    Math.max(250, Math.floor((maxClearDepthMm - 25) / 50) * 50)
+    maxClearDepthMm,
+    autoFit
   );
 
-  if (drawerSpec.construction === 'SYSTEM_16MM') {
-    // Blum Tandembox / Merivobox / Axis Pro: 16mm bottom + 16mm rear panel
+  // Depth safety guard (`DRAWER_RUNNER_TOO_DEEP`)
+  if (runnerMm > maxClearDepthMm - 5) {
+    addWarning(acc, module, {
+      severity: 'ERROR',
+      code: 'DRAWER_RUNNER_TOO_DEEP',
+      title: `Prowadnica szuflady L=${runnerMm} mm za głęboka do korpusu ${module.code}`,
+      message: `Szuflada ${drawerIndex1Based} ma wybraną prowadnicę NL=${runnerMm} mm, ale użyteczna głębokość wewnętrzna wynosi tylko ${round1(maxClearDepthMm)} mm (wymagane min. ${runnerMm + 5} mm).`,
+      recommendation: `Włącz automatyczny dobór długości prowadnicy NL lub wybierz krótszą prowadnicę (maks. ${Math.max(270, Math.floor((maxClearDepthMm - 10) / 50) * 50)} mm).`,
+    });
+  }
+
+  // Effective box construction: if a wooden-only brand (Movento/Quadro) is explicitly chosen, use WOODEN_BOX;
+  // if a steel-side brand (Merivobox/Antaro/AvanTech/Muller) is explicitly chosen while construction wasn't forced to WOODEN_BOX, use SYSTEM_16MM.
+  const effectiveConstruction =
+    hasExplicitBrand &&
+    (preset.brand === 'BLUM_MOVENTO_WOOD' || preset.brand === 'HETTICH_QUADRO_V6')
+      ? 'WOODEN_BOX'
+      : drawerSpec.construction;
+
+  if (effectiveConstruction === 'SYSTEM_16MM') {
+    const bottomDeduction =
+      hasExplicitBrand &&
+      preset.brand === 'HETTICH_AVANTECH_YOU' &&
+      drawerSpec.systemBottomDeductionMm === 75
+        ? preset.systemBottomDeductionMm
+        : drawerSpec.systemBottomDeductionMm;
+
+    const backDeduction =
+      hasExplicitBrand &&
+      preset.brand === 'HETTICH_AVANTECH_YOU' &&
+      drawerSpec.systemBackDeductionMm === 87
+        ? preset.systemBackDeductionMm
+        : drawerSpec.systemBackDeductionMm;
+
     const bottomWidth = Math.max(
       80,
-      round1(clearOpeningWidthMm - drawerSpec.systemBottomDeductionMm)
+      round1(clearOpeningWidthMm - bottomDeduction)
     );
-    const bottomLength = Math.max(150, round1(runnerMm - 24));
+    const bottomLength = Math.max(
+      150,
+      round1(runnerMm + preset.bottomLengthOffsetMm)
+    );
 
     const backWidth = Math.max(
       80,
-      round1(clearOpeningWidthMm - drawerSpec.systemBackDeductionMm)
+      round1(clearOpeningWidthMm - backDeduction)
     );
-    const backHeight =
-      slotHeightMm < 160 ? 84 : slotHeightMm < 230 ? 135 : 199;
+    const backHeight = forceLowTopProfile
+      ? 84
+      : slotHeightMm < 160
+        ? 84
+        : slotHeightMm < 230
+          ? 135
+          : 199;
+
+    const brandLabel = hasExplicitBrand ? preset.name : 'system 16 mm';
 
     addPart(acc, {
       module,
@@ -132,7 +189,7 @@ export function generateSingleDrawerBox(params: {
       edgeD2Mm: 0,
       edgeS1Mm: 0,
       edgeS2Mm: 0,
-      notes: `Pod prowadnicę systemową L=${runnerMm} mm (odjęcie dna -${drawerSpec.systemBottomDeductionMm} mm)`,
+      notes: `${brandLabel} L=${runnerMm} mm (odjęcie dna -${bottomDeduction} mm)`,
     });
 
     addPart(acc, {
@@ -145,26 +202,36 @@ export function generateSingleDrawerBox(params: {
       lengthFinishedMm: backWidth,
       widthFinishedMm: backHeight,
       edgeD1Mm: joinery.corpusEdgeMm,
-      notes: `Tył z płyty 16 mm (odjęcie -${drawerSpec.systemBackDeductionMm} mm, wys. profilu H=${backHeight} mm)`,
+      notes: `Tył z płyty 16 mm (odjęcie -${backDeduction} mm, wys. H=${backHeight} mm)`,
     });
 
     addHardware(acc, module, {
-      name: `Komplet szuflady systemowej cichy domyk L=${runnerMm} mm`,
+      name: hasExplicitBrand
+        ? `${preset.name} L=${runnerMm} mm [${preset.viyarSkuPrefix}-${runnerMm}]`
+        : `Komplet szuflady systemowej cichy domyk L=${runnerMm} mm`,
       category: 'DRAWER_RUNNER',
       unit: 'kpl.',
       quantity: 1,
       notes: module.code,
     });
   } else {
-    // Full wooden drawer box (`WOODEN_BOX`): 2 sides + inner front + back + HDF bottom
-    const boxT = joinery.drawerBoxThicknessMm;
+    // Full wooden drawer box (`WOODEN_BOX` — supports Blum Movento / Hettich Quadro LW - 42 mm formula!)
+    const isUndermountMoventoOrQuadro =
+      preset.brand === 'BLUM_MOVENTO_WOOD' ||
+      preset.brand === 'HETTICH_QUADRO_V6';
+    const boxT = isUndermountMoventoOrQuadro ? 16 : joinery.drawerBoxThicknessMm;
     const edge = joinery.corpusEdgeMm;
-    const outerBoxWidth = Math.max(100, clearOpeningWidthMm - 26); // 2x13mm runner clearance
+
+    const outerClearance = isUndermountMoventoOrQuadro
+      ? preset.woodenOuterClearanceMm // 10 mm => innerSpanWidth = clearOpeningWidthMm - 10 - 32 = clearOpeningWidthMm - 42 mm!
+      : 26;
+    const outerBoxWidth = Math.max(100, clearOpeningWidthMm - outerClearance);
     const innerSpanWidth = Math.max(60, outerBoxWidth - 2 * boxT);
     const sideDepth = Math.max(180, runnerMm - 10);
+    const maxAllowedSideH = forceLowTopProfile ? 95 : 220;
     const sideHeight = Math.max(
       70,
-      Math.min(220, Math.round(slotHeightMm - 45))
+      Math.min(maxAllowedSideH, Math.round(slotHeightMm - 45))
     );
     const frontBackHeight = Math.max(55, sideHeight - 12);
 
@@ -192,6 +259,9 @@ export function generateSingleDrawerBox(params: {
       lengthFinishedMm: innerSpanWidth,
       widthFinishedMm: frontBackHeight,
       edgeD1Mm: edge,
+      notes: isUndermountMoventoOrQuadro
+        ? `Szerokość wewnętrzna LW - 42 mm (${innerSpanWidth} mm)`
+        : undefined,
     });
 
     addPart(acc, {
@@ -204,6 +274,9 @@ export function generateSingleDrawerBox(params: {
       lengthFinishedMm: innerSpanWidth,
       widthFinishedMm: frontBackHeight,
       edgeD1Mm: edge,
+      notes: isUndermountMoventoOrQuadro
+        ? `Szerokość wewnętrzna LW - 42 mm + podcięcie pod zaczepy prowadnic krytych`
+        : undefined,
     });
 
     addPart(acc, {
@@ -220,12 +293,24 @@ export function generateSingleDrawerBox(params: {
     });
 
     addHardware(acc, module, {
-      name: `Prowadnica szuflady pełny wysuw cichy domyk L=${runnerMm} mm`,
+      name: isUndermountMoventoOrQuadro
+        ? `${preset.name} L=${runnerMm} mm [${preset.viyarSkuPrefix}-${runnerMm}]`
+        : `Prowadnica szuflady pełny wysuw cichy domyk L=${runnerMm} mm`,
       category: 'DRAWER_RUNNER',
       unit: 'kpl.',
       quantity: 1,
       notes: module.code,
     });
+
+    if (isUndermountMoventoOrQuadro && preset.couplingHardwareName) {
+      addHardware(acc, module, {
+        name: preset.couplingHardwareName,
+        category: 'DRAWER_RUNNER',
+        unit: 'kpl.',
+        quantity: 1,
+        notes: module.code,
+      });
+    }
   }
 }
 
@@ -254,9 +339,6 @@ function addHandleOrTipOnHardware(
   }
 }
 
-/**
- * Generates standard 1..N hinged rectangular doors inside a given rectangular zone.
- */
 function addRectangularHingedDoors(params: {
   acc: ModuleCalcAccumulator;
   module: CabinetModule;
@@ -298,14 +380,7 @@ function addRectangularHingedDoors(params: {
           ? 'LEFT'
           : 'RIGHT';
 
-    const sideLabel =
-      count === 1
-        ? mountingSide === 'LEFT'
-          ? 'lewy'
-          : 'prawy'
-        : i % 2 === 0
-          ? 'lewy'
-          : 'prawy';
+    const sideLabel = mountingSide === 'LEFT' ? 'lewy' : 'prawy';
 
     const { drilling, slopeWarning } = calculateDoorHingeDrilling({
       doorHeightMm,
@@ -367,6 +442,7 @@ export function generateExternalDrawerStack(params: {
   bottomDeductionMm: number;
   interDrawerGapMm: number;
   symbolPrefix?: string;
+  forceLowTopDrawerBox?: boolean;
 }): void {
   const {
     acc,
@@ -382,6 +458,7 @@ export function generateExternalDrawerStack(params: {
     bottomDeductionMm,
     interDrawerGapMm,
     symbolPrefix = 'FSZ',
+    forceLowTopDrawerBox = false,
   } = params;
 
   const count = Math.max(1, Math.min(6, Math.round(drawerSpec.count)));
@@ -436,6 +513,7 @@ export function generateExternalDrawerStack(params: {
       maxClearDepthMm,
       slotHeightMm: fHeight,
       drawerIndex1Based: i + 1,
+      forceLowTopProfile: forceLowTopDrawerBox && i === 0,
     });
   }
 
@@ -443,7 +521,7 @@ export function generateExternalDrawerStack(params: {
 }
 
 /**
- * Full calculator for all 13 Kitchen module kinds (`BASE_*`, `WALL_*`, `TALL_*`).
+ * Full calculator for all 26 Kitchen module kinds (13 V1 + 13 V3 specialized modules).
  */
 export function calculateKitchenModule(
   acc: ModuleCalcAccumulator,
@@ -451,7 +529,7 @@ export function calculateKitchenModule(
   gaps: GapRules,
   joinery: CorpusJoineryRules
 ): void {
-  // 1. Carcass + HDF + Trims/Plinth (automatically zero carcass/HDF for BASE_DISHWASHER)
+  // 1. Carcass + HDF/Visible Back + Trims/Plinth (zero carcass/HDF for BASE_DISHWASHER)
   generateKitchenCarcassAndTrims(acc, module, joinery);
 
   const T = joinery.corpusThicknessMm;
@@ -475,17 +553,10 @@ export function calculateKitchenModule(
       (isGolaVertical ? GOLA_VERTICAL_DEDUCTION_MM : 0)
   );
 
-  // Add Gola L / Vertical profile hardware when active
-  if (
-    isGolaLC &&
-    (module.kind === 'BASE_DOORS' ||
-      module.kind === 'BASE_DRAWERS' ||
-      module.kind === 'BASE_SINK' ||
-      module.kind === 'BASE_DISHWASHER' ||
-      module.kind === 'BASE_OVEN' ||
-      module.kind === 'BASE_CORNER_BLIND' ||
-      module.kind === 'BASE_CORNER_L')
-  ) {
+  const isBaseGolaEligible =
+    module.kind.startsWith('BASE_') && module.kind !== 'BASE_OPEN_WINE';
+
+  if (isGolaLC && isBaseGolaEligible) {
     addHardware(acc, module, {
       name: 'Profil uchwytowy aluminiowy Gola L (podblatowy)',
       category: 'PROFILE_GOLA',
@@ -528,7 +599,168 @@ export function calculateKitchenModule(
       break;
     }
 
-    case 'BASE_DRAWERS': {
+    case 'BASE_CARGO': {
+      const frontH = round1(Math.max(100, H - baseTopDed - gaps.marginBottomMm));
+      const frontW = round1(Math.max(80, W - gaps.marginLeftMm - gaps.marginRightMm));
+
+      addPart(acc, {
+        module,
+        symbolSuffix: 'F-CRG',
+        partName: 'Front wysuwny kosza Cargo dolnego',
+        category: 'FRONT',
+        decorId: module.frontDecorId,
+        thicknessMm: joinery.frontThicknessMm,
+        lengthFinishedMm: frontH,
+        widthFinishedMm: frontW,
+        edgeD1Mm: frontEdge,
+        edgeD2Mm: frontEdge,
+        edgeS1Mm: frontEdge,
+        edgeS2Mm: frontEdge,
+        notes: `Front mocowany bezpośrednio do stelaża Cargo ${W} mm (bez puszek Ø35)`,
+      });
+
+      addHardware(acc, module, {
+        name: `Kosz Cargo dolne 2-poziomowe pełny wysuw cichy domyk do szafki ${W} mm (Viyar)`,
+        category: 'CARGO_BASKET',
+        unit: 'kpl.',
+        quantity: 1,
+        notes: module.code,
+      });
+      addHandleOrTipOnHardware(acc, module, 1);
+      break;
+    }
+
+    case 'WALL_CARGO': {
+      const dropAdd = isDropWall
+        ? Math.max(0, module.dropFrontWallMm ?? DEFAULT_DROP_FRONT_WALL_MM)
+        : 0;
+      const frontH = round1(
+        Math.max(
+          100,
+          H - gaps.marginTopMm - (isDropWall ? 0 : gaps.marginBottomMm) + dropAdd
+        )
+      );
+      const frontW = round1(Math.max(80, W - gaps.marginLeftMm - gaps.marginRightMm));
+
+      addPart(acc, {
+        module,
+        symbolSuffix: 'F-GCRG',
+        partName: 'Front wysuwny Cargo górnego',
+        category: 'FRONT',
+        decorId: module.frontDecorId,
+        thicknessMm: joinery.frontThicknessMm,
+        lengthFinishedMm: frontH,
+        widthFinishedMm: frontW,
+        edgeD1Mm: frontEdge,
+        edgeD2Mm: frontEdge,
+        edgeS1Mm: frontEdge,
+        edgeS2Mm: frontEdge,
+        notes: `Cargo górne na przyprawy do szafki ${W} mm`,
+      });
+
+      addHardware(acc, module, {
+        name: `Kosz Cargo górne wąskie 2-półkowe L=290 mm cichy domyk do szafki ${W} mm (Viyar)`,
+        category: 'CARGO_BASKET',
+        unit: 'kpl.',
+        quantity: 1,
+        notes: module.code,
+      });
+      if (!isDropWall) {
+        addHandleOrTipOnHardware(acc, module, 1);
+      }
+      break;
+    }
+
+    case 'BASE_WASTE_SORTER': {
+      const frontH = round1(Math.max(100, H - baseTopDed - gaps.marginBottomMm));
+      const frontW = round1(Math.max(80, W - gaps.marginLeftMm - gaps.marginRightMm));
+
+      addPart(acc, {
+        module,
+        symbolSuffix: 'F-SRT',
+        partName: 'Front wysuwny sortownika odpadów',
+        category: 'FRONT',
+        decorId: module.frontDecorId,
+        thicknessMm: joinery.frontThicknessMm,
+        lengthFinishedMm: frontH,
+        widthFinishedMm: frontW,
+        edgeD1Mm: frontEdge,
+        edgeD2Mm: frontEdge,
+        edgeS1Mm: frontEdge,
+        edgeS2Mm: frontEdge,
+        notes: 'Front mocowany do ramy wysuwnego systemu selekcji odpadów',
+      });
+
+      addHardware(acc, module, {
+        name: `System sortownika na śmieci wysuwny z prowadnicami cichy domyk do szafki ${W} mm`,
+        category: 'CARGO_BASKET',
+        unit: 'kpl.',
+        quantity: 1,
+        notes: module.code,
+      });
+      addHandleOrTipOnHardware(acc, module, 1);
+      break;
+    }
+
+    case 'BASE_OPEN_WINE': {
+      // Open decorative bookcase / wine rack — zero doors, zero hinges!
+      break;
+    }
+
+    case 'BASE_ISLAND': {
+      const hasIslandDrawers = Boolean(
+        module.drawers && module.drawers.count >= 1
+      );
+      if (hasIslandDrawers && module.drawers) {
+        const count = Math.max(1, Math.min(5, Math.round(module.drawers.count)));
+        const interGap = isGolaLC ? GOLA_C_GAP_MM : gaps.gapHorizontalMm;
+        if (isGolaLC && count > 1) {
+          addHardware(acc, module, {
+            name: 'Profil uchwytowy aluminiowy Gola C (międzyszufladowy)',
+            category: 'PROFILE_GOLA',
+            unit: 'mb',
+            quantity: ((count - 1) * W) / 1000,
+            notes: module.code,
+          });
+        }
+        generateExternalDrawerStack({
+          acc,
+          module,
+          joinery,
+          gaps,
+          drawerSpec: { ...module.drawers, count },
+          zoneWidthMm: W,
+          clearInnerWidthMm: innerW,
+          maxClearDepthMm: Math.max(150, D - joinery.frontThicknessMm),
+          zoneHeightMm: H,
+          topDeductionMm: baseTopDed,
+          bottomDeductionMm: gaps.marginBottomMm,
+          interDrawerGapMm: interGap,
+          forceLowTopDrawerBox: Boolean(
+            module.cooktop && module.cooktop.kind !== 'NONE'
+          ),
+        });
+      } else {
+        const doorHeight = round1(
+          Math.max(100, H - baseTopDed - gaps.marginBottomMm)
+        );
+        addRectangularHingedDoors({
+          acc,
+          module,
+          joinery,
+          gaps,
+          availWidthMm: availWidthStandard,
+          doorHeightMm: doorHeight,
+          doorCount: Math.max(1, Math.min(4, module.doorCount || 2)),
+          symbolPrefix: 'FW',
+          partLabelPrefix: 'Front szafki wyspowej',
+        });
+      }
+      break;
+    }
+
+    case 'BASE_DRAWERS':
+    case 'BASE_INDUCTION_DRAWERS': {
       const drawerSpec = module.drawers ?? DEFAULT_DRAWER_SPEC;
       const count = Math.max(1, Math.min(5, Math.round(drawerSpec.count)));
       const interGap = isGolaLC ? GOLA_C_GAP_MM : gaps.gapHorizontalMm;
@@ -556,6 +788,7 @@ export function calculateKitchenModule(
         topDeductionMm: baseTopDed,
         bottomDeductionMm: gaps.marginBottomMm,
         interDrawerGapMm: interGap,
+        forceLowTopDrawerBox: module.kind === 'BASE_INDUCTION_DRAWERS',
       });
       break;
     }
@@ -640,7 +873,9 @@ export function calculateKitchenModule(
       break;
     }
 
-    case 'BASE_CORNER_BLIND': {
+    case 'BASE_CORNER_BLIND':
+    case 'BASE_CORNER_MAGIC': {
+      const isMagic = module.kind === 'BASE_CORNER_MAGIC';
       const blindW = Math.min(
         W - 250,
         Math.max(500, module.secondaryWidthMm ?? Math.round(W * 0.55))
@@ -651,7 +886,6 @@ export function calculateKitchenModule(
       );
       const cornerFillerW = Math.max(55, blindW - D + 50);
 
-      // Visible corner blind filler strip (L-shape spacer preventing handle clash)
       addPart(acc, {
         module,
         symbolSuffix: 'BL-NAR',
@@ -679,26 +913,52 @@ export function calculateKitchenModule(
         availWidthMm: doorW,
         doorHeightMm: frontH,
         doorCount: 1,
-        symbolPrefix: 'F-NAR',
-        partLabelPrefix: 'Front szafki narożnej ślepej',
+        symbolPrefix: isMagic ? 'F-MGC' : 'F-NAR',
+        partLabelPrefix: isMagic
+          ? 'Front systemu narożnego Magic Corner / LeMans'
+          : 'Front szafki narożnej ślepej',
         hingeTypeLabel: 'Zawias puszkowy równoległy (ślepy narożnik) 95° Ø35',
       });
+
+      if (isMagic) {
+        addHardware(acc, module, {
+          name: 'System narożny wysuwny Magic Corner / LeMans II cichy domyk (4 półki Viyar)',
+          category: 'CARGO_BASKET',
+          unit: 'kpl.',
+          quantity: 1,
+          notes: module.code,
+        });
+      }
       break;
     }
 
-    case 'BASE_CORNER_L': {
+    case 'BASE_CORNER_L':
+    case 'WALL_CORNER_L': {
+      const isWallL = module.kind === 'WALL_CORNER_L';
       const W1 = W;
-      const W2 = Math.max(D + 220, module.secondaryWidthMm ?? 900);
+      const W2 = Math.max(
+        D + 180,
+        module.secondaryWidthMm ?? (isWallL ? 600 : 900)
+      );
       const frontT = joinery.frontThicknessMm;
+      const dropAdd =
+        isWallL && isDropWall
+          ? Math.max(0, module.dropFrontWallMm ?? DEFAULT_DROP_FRONT_WALL_MM)
+          : 0;
       const frontH = round1(
-        Math.max(100, H - baseTopDed - gaps.marginBottomMm)
+        Math.max(
+          100,
+          isWallL
+            ? H - gaps.marginTopMm - (isDropWall ? 0 : gaps.marginBottomMm) + dropAdd
+            : H - baseTopDed - gaps.marginBottomMm
+        )
       );
 
       const leaf1W = round1(
-        Math.max(120, W1 - D - frontT - gaps.marginLeftMm - gaps.gapVerticalMm)
+        Math.max(100, W1 - D - frontT - gaps.marginLeftMm - gaps.gapVerticalMm)
       );
       const leaf2W = round1(
-        Math.max(120, W2 - D - frontT - gaps.marginRightMm - gaps.gapVerticalMm)
+        Math.max(100, W2 - D - frontT - gaps.marginRightMm - gaps.gapVerticalMm)
       );
 
       const drill1 = calculateDoorHingeDrilling({
@@ -762,11 +1022,72 @@ export function calculateKitchenModule(
         quantity: drill2.drilling.cupCount,
         notes: module.code,
       });
-      addHandleOrTipOnHardware(acc, module, 1);
+      if (!(isWallL && isDropWall)) {
+        addHandleOrTipOnHardware(acc, module, 1);
+      }
       break;
     }
 
-    case 'WALL_DOORS': {
+    case 'WALL_CORNER_DIAG45': {
+      const W1 = W;
+      const W2 = module.secondaryWidthMm ?? W;
+      const dropAdd = isDropWall
+        ? Math.max(0, module.dropFrontWallMm ?? DEFAULT_DROP_FRONT_WALL_MM)
+        : 0;
+      const frontH = round1(
+        Math.max(
+          100,
+          H - gaps.marginTopMm - (isDropWall ? 0 : gaps.marginBottomMm) + dropAdd
+        )
+      );
+      // Exact 45° diagonal opening formula: Math.hypot(W1 - D, W2 - D) - 4
+      const diagOpeningMm = Math.hypot(
+        Math.max(100, W1 - D),
+        Math.max(100, W2 - D)
+      );
+      const diagFrontW = round1(Math.max(140, diagOpeningMm - 4));
+
+      const mountingSide: 'LEFT' | 'RIGHT' =
+        module.hingeSide === 'RIGHT' ? 'RIGHT' : 'LEFT';
+      const drill = calculateDoorHingeDrilling({
+        doorHeightMm: frontH,
+        doorWidthMm: diagFrontW,
+        mountingSide,
+        frontLabel: `Front diagonalny 45° (${module.code})`,
+      });
+
+      addPart(acc, {
+        module,
+        symbolSuffix: 'F-D45',
+        partName: 'Front szafki górnej narożnej diagonalnej 45°',
+        category: 'FRONT',
+        decorId: module.frontDecorId,
+        thicknessMm: joinery.frontThicknessMm,
+        lengthFinishedMm: frontH,
+        widthFinishedMm: diagFrontW,
+        edgeD1Mm: frontEdge,
+        edgeD2Mm: frontEdge,
+        edgeS1Mm: frontEdge,
+        edgeS2Mm: frontEdge,
+        hingeDrilling: drill.drilling,
+        notes: `Front pod kątem 45° (zawiasy kątowe +45° Ø35: ${drill.drilling.cupCount} szt.)`,
+      });
+
+      addHardware(acc, module, {
+        name: 'Zawias kątowy +45° Ø35 cichy domyk do szafki diagonalnej',
+        category: 'HINGE',
+        unit: 'szt.',
+        quantity: drill.drilling.cupCount,
+        notes: module.code,
+      });
+      if (!isDropWall) {
+        addHandleOrTipOnHardware(acc, module, 1);
+      }
+      break;
+    }
+
+    case 'WALL_VITRINE_GLASS': {
+      const count = Math.max(1, Math.min(2, module.doorCount || 1));
       const dropAdd = isDropWall
         ? Math.max(0, module.dropFrontWallMm ?? DEFAULT_DROP_FRONT_WALL_MM)
         : 0;
@@ -776,6 +1097,66 @@ export function calculateKitchenModule(
           H - gaps.marginTopMm - (isDropWall ? 0 : gaps.marginBottomMm) + dropAdd
         )
       );
+      const availW = W - gaps.marginLeftMm - gaps.marginRightMm;
+      const singleDoorW = round1(
+        Math.max(120, (availW - (count - 1) * gaps.gapVerticalMm) / count)
+      );
+      const frameColorLabel =
+        module.vitrineFrameColor === 'CHAMPAGNE'
+          ? 'Szampan anodowany'
+          : module.vitrineFrameColor === 'ALUMINIUM'
+            ? 'Srebrny anodowany'
+            : 'Czarny anodowany';
+
+      addPart(acc, {
+        module,
+        symbolSuffix: 'F-WIT',
+        partName: `Tafla szkła frontu witryny BelViso Glass 4 mm (${frameColorLabel})`,
+        category: 'GLASS_MIRROR',
+        decorId: 'VIYAR_BELVISO_GLASS_GRAPHITE',
+        thicknessMm: 4,
+        lengthFinishedMm: round1(Math.max(80, doorH - 8)),
+        widthFinishedMm: round1(Math.max(80, singleDoorW - 8)),
+        quantity: count,
+        grainMode: 'NONE',
+        frontMillingProfile: 'BELVISO_ALU_GLASS_FRAME',
+        notes: `Front witrynowy BelViso Glass ${doorH}×${singleDoorW} mm w ramce alu (${frameColorLabel})`,
+      });
+
+      const hingeQtyPerDoor = doorH > 1100 ? 3 : 2;
+      addHardware(acc, module, {
+        name: `Ramka aluminiowa frontu BelViso Glass (${frameColorLabel}) + komplet narożników`,
+        category: 'ACCESSORY',
+        unit: 'kpl.',
+        quantity: count,
+        notes: `${module.code} (${doorH}×${singleDoorW} mm)`,
+      });
+      addHardware(acc, module, {
+        name: `Zawias dedykowany do wąskich ramek aluminiowych BelViso cichy domyk (${frameColorLabel})`,
+        category: 'HINGE',
+        unit: 'szt.',
+        quantity: count * hingeQtyPerDoor,
+        notes: module.code,
+      });
+      if (!isDropWall) {
+        addHandleOrTipOnHardware(acc, module, count);
+      }
+      break;
+    }
+
+    case 'WALL_DOORS':
+    case 'WALL_HOOD_INSERT':
+    case 'WALL_DISH_DRYER': {
+      const dropAdd = isDropWall
+        ? Math.max(0, module.dropFrontWallMm ?? DEFAULT_DROP_FRONT_WALL_MM)
+        : 0;
+      const doorH = round1(
+        Math.max(
+          100,
+          H - gaps.marginTopMm - (isDropWall ? 0 : gaps.marginBottomMm) + dropAdd
+        )
+      );
+
       addRectangularHingedDoors({
         acc,
         module,
@@ -784,11 +1165,37 @@ export function calculateKitchenModule(
         availWidthMm: W - gaps.marginLeftMm - gaps.marginRightMm,
         doorHeightMm: doorH,
         doorCount: Math.max(1, Math.min(4, module.doorCount || 1)),
+        partLabelPrefix:
+          module.kind === 'WALL_HOOD_INSERT'
+            ? 'Front szafki okapowej'
+            : module.kind === 'WALL_DISH_DRYER'
+              ? 'Front szafki z ociekarką'
+              : 'Front drzwi górnych',
       });
+
+      if (module.kind === 'WALL_DISH_DRYER') {
+        addHardware(acc, module, {
+          name: `Ociekarka do naczyń 2-poziomowa stal nierdzewna INOX z tacką do szafki ${W} mm (Viyar)`,
+          category: 'ACCESSORY',
+          unit: 'kpl.',
+          quantity: 1,
+          notes: module.code,
+        });
+      } else if (module.kind === 'WALL_HOOD_INSERT') {
+        addHardware(acc, module, {
+          name: 'Przepust kołnierzowy Ø150 mm pod rurę okapu podszafkowego',
+          category: 'ACCESSORY',
+          unit: 'szt.',
+          quantity: 1,
+          notes: module.code,
+        });
+      }
       break;
     }
 
-    case 'WALL_FLAP_SINGLE': {
+    case 'WALL_FLAP_SINGLE':
+    case 'WALL_MEZZANINE': {
+      const isMezz = module.kind === 'WALL_MEZZANINE';
       const dropAdd = isDropWall
         ? Math.max(0, module.dropFrontWallMm ?? DEFAULT_DROP_FRONT_WALL_MM)
         : 0;
@@ -804,8 +1211,10 @@ export function calculateKitchenModule(
 
       addPart(acc, {
         module,
-        symbolSuffix: 'F-KL',
-        partName: 'Front klapy pojedynczej górnej (HK)',
+        symbolSuffix: isMezz ? 'F-ANT' : 'F-KL',
+        partName: isMezz
+          ? 'Front klapy antresoli podsufitowej'
+          : 'Front klapy pojedynczej górnej (HK)',
         category: 'FRONT',
         decorId: module.frontDecorId,
         thicknessMm: joinery.frontThicknessMm,
@@ -815,13 +1224,17 @@ export function calculateKitchenModule(
         edgeD2Mm: frontEdge,
         edgeS1Mm: frontEdge,
         edgeS2Mm: frontEdge,
-        notes: isDropWall
-          ? `Klapa uchylna do góry + opuszczany front dolny +${dropAdd} mm`
-          : 'Klapa uchylna pod podnośnik Aventos HK-Top / HK-S',
+        notes: isMezz
+          ? 'Klapa antresoli głębokiej otwierana do góry (Aventos HK-S / HK-Top Tip-On)'
+          : isDropWall
+            ? `Klapa uchylna do góry + opuszczany front dolny +${dropAdd} mm`
+            : 'Klapa uchylna pod podnośnik Aventos HK-Top / HK-S',
       });
 
       addHardware(acc, module, {
-        name: 'Podnośnik klapy pojedynczej (np. Blum Aventos HK-Top / HK-S)',
+        name: isMezz
+          ? 'Podnośnik klapy antresoli Blum Aventos HK-S / siłowniki gazowe kpl.'
+          : 'Podnośnik klapy pojedynczej (np. Blum Aventos HK-Top / HK-S)',
         category: 'FLAP_LIFT',
         unit: 'kpl.',
         quantity: 1,
@@ -840,9 +1253,15 @@ export function calculateKitchenModule(
       const flapW = round1(
         Math.max(100, W - gaps.marginLeftMm - gaps.marginRightMm)
       );
-      const basePairH = H - gaps.marginTopMm - (isDropWall ? 0 : gaps.marginBottomMm) - gaps.gapHorizontalMm;
+      const basePairH =
+        H -
+        gaps.marginTopMm -
+        (isDropWall ? 0 : gaps.marginBottomMm) -
+        gaps.gapHorizontalMm;
       const upperFlapH = round1(Math.max(100, basePairH / 2));
-      const lowerFlapH = round1(Math.max(100, basePairH - upperFlapH + dropAdd));
+      const lowerFlapH = round1(
+        Math.max(100, basePairH - upperFlapH + dropAdd)
+      );
 
       const topDrilling = calculateDoorHingeDrilling({
         doorHeightMm: upperFlapH,
@@ -916,7 +1335,11 @@ export function calculateKitchenModule(
       const topFrontH = round1(
         Math.max(
           200,
-          H - gaps.marginTopMm - gaps.marginBottomMm - gaps.gapHorizontalMm - bottomFrontH
+          H -
+            gaps.marginTopMm -
+            gaps.marginBottomMm -
+            gaps.gapHorizontalMm -
+            bottomFrontH
         )
       );
 
@@ -949,11 +1372,11 @@ export function calculateKitchenModule(
     case 'TALL_OVEN_MICRO': {
       const ovenH = module.ovenHeightMm ?? 595;
       const microH = module.microwaveHeightMm ?? 380;
-      const bottomZoneH = Math.min(760, Math.max(350, Math.round((H - ovenH - microH) * 0.52)));
-      const upperZoneH = Math.max(
-        180,
-        H - bottomZoneH - ovenH - microH
+      const bottomZoneH = Math.min(
+        760,
+        Math.max(350, Math.round((H - ovenH - microH) * 0.52))
       );
+      const upperZoneH = Math.max(180, H - bottomZoneH - ovenH - microH);
 
       const drawerSpec = module.drawers ?? {
         ...DEFAULT_DRAWER_SPEC,
@@ -1011,8 +1434,8 @@ export function calculateKitchenModule(
 
       if (W <= 450) {
         addHardware(acc, module, {
-          name: 'System Cargo wysokie pełny wysuw z koszami',
-          category: 'ACCESSORY',
+          name: `System Cargo wysokie Maxi 5-poziomowe cichy domyk do słupka ${W} mm (Viyar)`,
+          category: 'CARGO_BASKET',
           unit: 'kpl.',
           quantity: 1,
           notes: `${module.code} (opcjonalnie zamiast półek)`,

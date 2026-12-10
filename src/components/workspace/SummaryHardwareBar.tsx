@@ -40,7 +40,11 @@ export const SummaryHardwareBar: React.FC<SummaryHardwareBarProps> = ({
     (w) =>
       w.code === 'SLOPE_DOOR_COLLISION' ||
       w.code === 'FIXTURE_COLLISION' ||
-      w.code === 'WASHER_CLEARANCE_LOW'
+      w.code === 'WASHER_CLEARANCE_LOW' ||
+      w.code === 'DRAWER_RUNNER_TOO_DEEP' ||
+      w.code === 'SLIDING_DRAWER_DEAD_ZONE' ||
+      w.code === 'COUNTERTOP_CUTOUT_TOO_CLOSE' ||
+      w.code === 'FLUSH_COOKTOP_NEEDS_COMPACT_HPL'
   ).length;
 
   return (

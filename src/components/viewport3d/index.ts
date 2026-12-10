@@ -1,5 +1,9 @@
 export { Viewport3D, type View3DMode, type Viewport3DProps } from './Viewport3D';
-export { MaterialLibrary3D, VIEWPORT_DECOR_SPECS } from './MaterialLibrary3D';
+export {
+  MaterialLibrary3D,
+  VIEWPORT_COUNTERTOP_SPECS,
+  VIEWPORT_DECOR_SPECS,
+} from './MaterialLibrary3D';
 export { buildAtticSlopeRoom3D, evalRoomCeilingWorldY } from './AtticSlopeRoom3D';
 export { buildFloorPlanUnderlay3D, type FloorPlanUnderlayBuildResult } from './FloorPlanUnderlay3D';
 export { buildAllCabinets3D } from './CabinetMeshBuilder';

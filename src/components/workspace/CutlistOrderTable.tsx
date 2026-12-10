@@ -31,7 +31,7 @@ export interface CutlistOrderTableProps {
 }
 
 type BottomDockMode = 'TABLE' | 'CROSS_SECTIONS';
-type CutlistCategoryTab = 'ALL' | 'FRONT' | 'CORPUS' | 'HDF' | 'SLOPED_SLIDING';
+type CutlistCategoryTab = 'ALL' | 'FRONT' | 'CORPUS' | 'HDF' | 'SLOPED_SLIDING' | 'COUNTERTOP';
 
 function matchesCategoryTab(part: CutlistPart, tab: CutlistCategoryTab): boolean {
   switch (tab) {
@@ -49,6 +49,8 @@ function matchesCategoryTab(part: CutlistPart, tab: CutlistCategoryTab): boolean
         part.category === 'SLIDING_FILL' ||
         part.category === 'GLASS_MIRROR'
       );
+    case 'COUNTERTOP':
+      return part.category === 'COUNTERTOP';
   }
 }
 
@@ -105,6 +107,9 @@ export const CutlistOrderTable: React.FC<CutlistOrderTableProps> = ({
       HDF: parts.filter((p) => matchesCategoryTab(p, 'HDF')).reduce((a, p) => a + p.quantity, 0),
       SLOPED_SLIDING: parts
         .filter((p) => matchesCategoryTab(p, 'SLOPED_SLIDING'))
+        .reduce((a, p) => a + p.quantity, 0),
+      COUNTERTOP: parts
+        .filter((p) => matchesCategoryTab(p, 'COUNTERTOP'))
         .reduce((a, p) => a + p.quantity, 0),
     };
   }, [calculation.parts]);
@@ -204,6 +209,7 @@ export const CutlistOrderTable: React.FC<CutlistOrderTableProps> = ({
                   { id: 'CORPUS', label: 'Korpusy' },
                   { id: 'HDF', label: 'HDF' },
                   { id: 'SLOPED_SLIDING', label: 'Skosy' },
+                  { id: 'COUNTERTOP', label: 'Blaty HPL' },
                 ] as Array<{ id: CutlistCategoryTab; label: string }>
               ).map((tab) => {
                 const active = categoryTab === tab.id;
@@ -552,6 +558,50 @@ export const CutlistOrderTable: React.FC<CutlistOrderTableProps> = ({
                               <span>Ø35×{part.hingeDrilling.cupCount}</span>
                             </span>
                           )}
+
+                          {part.countertopCutouts &&
+                            part.countertopCutouts.map((cut) => (
+                              <span
+                                key={cut.id}
+                                className={`badge tabular-nums ${
+                                  cut.kind === 'EUROJOINT' ? 'badge-amber' : ''
+                                }`}
+                                style={{
+                                  padding: '0 4px',
+                                  height: 18,
+                                  fontSize: '10px',
+                                  ...(cut.kind !== 'EUROJOINT'
+                                    ? {
+                                        color: '#FCA5A5',
+                                        borderColor: 'rgba(239,68,68,0.4)',
+                                        backgroundColor: 'rgba(239,68,68,0.12)',
+                                      }
+                                    : {}),
+                                }}
+                                title={`${cut.label} (${cut.moduleCode}) · środek X=${formatMm(
+                                  cut.centerXMm
+                                )} Z=${formatMm(cut.centerZMm)} mm · ${formatMm(
+                                  cut.cutoutWidthMm
+                                )}×${formatMm(cut.cutoutDepthMm)} mm${
+                                  cut.connectorBoltDepthMm
+                                    ? ` · śruby gł. ${cut.connectorBoltDepthMm} mm`
+                                    : ''
+                                }`}
+                              >
+                                {cut.kind === 'EUROJOINT'
+                                  ? cut.jointRole === 'MITER_45_LEFT' ||
+                                    cut.jointRole === 'MITER_45_RIGHT'
+                                    ? 'Zacięcie 45°'
+                                    : cut.jointRole === 'INLINE_SPLICE'
+                                    ? 'Łączenie'
+                                    : `Eurozłącze${
+                                        cut.connectorBoltDepthMm === 8 ? ' K-TOP' : ' CNC'
+                                      }`
+                                  : `${cut.label.split(' ')[0]} ${formatMm(
+                                      cut.cutoutWidthMm
+                                    )}×${formatMm(cut.cutoutDepthMm)}`}
+                              </span>
+                            ))}
 
                           {part.groove && (
                             <span
